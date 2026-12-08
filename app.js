@@ -4,6 +4,7 @@
   let draws = [];
   let boards = [];
   let availableDates = [];
+  let customerRateProfiles = {};
   let stateLoaded = false;
   let saveTimer;
   let resultsRefreshInFlight = false;
@@ -29,6 +30,42 @@
     return `${sign}${Math.abs(Math.round(value)).toLocaleString("vi-VN")} ₫`;
   }
 
+  function customerRateProfileKey(name) {
+    return String(name || "").trim().replace(/\s+/g, " ").toLowerCase();
+  }
+
+  function normalizeCustomerRates(rates = {}) {
+    return Object.fromEntries(RATE_TYPES.map((type) => [
+      type,
+      {
+        co: String(rates?.[type]?.co ?? "").trim() || "1",
+        win: String(rates?.[type]?.win ?? "").trim() || "1"
+      }
+    ]));
+  }
+
+  function readCustomerRates(customer) {
+    return Object.fromEntries(RATE_TYPES.map((type) => [
+      type,
+      Object.fromEntries([...customer.querySelectorAll(`.customer-rate-input[data-rate-type="${type}"]`)].map((input) => [
+        input.dataset.rateKind,
+        input.value
+      ]))
+    ]));
+  }
+
+  function saveCustomerRateProfile(customer) {
+    const key = customerRateProfileKey(customer.querySelector(".customer-name").value);
+    if (key) customerRateProfiles[key] = normalizeCustomerRates(readCustomerRates(customer));
+  }
+
+  function applyCustomerRateProfile(customer, rates) {
+    const normalizedRates = normalizeCustomerRates(rates);
+    customer.querySelectorAll(".customer-rate-input").forEach((input) => {
+      input.value = normalizedRates[input.dataset.rateType][input.dataset.rateKind];
+    });
+  }
+
   function showToast(message) {
     const toast = document.getElementById("toast");
     toast.textContent = message;
@@ -49,6 +86,7 @@
 
   function currentState() {
     return {
+      rateProfiles: { ...customerRateProfiles },
       customers: [...document.querySelectorAll(".customer-card")].map((customer) => ({
         name: customer.querySelector(".customer-name").value,
         rates: Object.fromEntries(RATE_TYPES.map((type) => [
@@ -154,16 +192,36 @@
   function addCustomer(values = {}) {
     const fragment = document.getElementById("customerTemplate").content.cloneNode(true);
     const customer = fragment.querySelector(".customer-card");
-    customer.querySelector(".customer-name").value = values.name || "";
+    const customerName = customer.querySelector(".customer-name");
+    customerName.value = values.name || "";
+    const profileKey = customerRateProfileKey(customerName.value);
+    customer.dataset.rateProfileKey = profileKey;
+    const savedRates = normalizeCustomerRates(customerRateProfiles[profileKey] || values.rates);
     customer.querySelectorAll(".customer-rate-input").forEach((input) => {
-      input.value = values.rates?.[input.dataset.rateType]?.[input.dataset.rateKind] || "";
+      input.value = savedRates[input.dataset.rateType][input.dataset.rateKind];
       input.addEventListener("input", () => {
+        saveCustomerRateProfile(customer);
         calculate();
         scheduleSave();
       });
     });
     customer.querySelector(".customer-message").value = values.message || "";
-    customer.querySelector(".customer-name").addEventListener("input", () => {
+    customerName.addEventListener("input", () => {
+      const key = customerRateProfileKey(customerName.value);
+      if (key && key !== customer.dataset.rateProfileKey && customerRateProfiles[key]) {
+        applyCustomerRateProfile(customer, customerRateProfiles[key]);
+        customer.dataset.rateProfileKey = key;
+      }
+      calculate();
+      scheduleSave();
+    });
+    customerName.addEventListener("change", () => {
+      const key = customerRateProfileKey(customerName.value);
+      if (key) {
+        if (customerRateProfiles[key]) applyCustomerRateProfile(customer, customerRateProfiles[key]);
+        else saveCustomerRateProfile(customer);
+        customer.dataset.rateProfileKey = key;
+      }
       calculate();
       scheduleSave();
     });
@@ -305,6 +363,23 @@
     }
   }
 
+  function normalizeRateProfiles(customers, savedProfiles) {
+    const profiles = {};
+    if (savedProfiles && typeof savedProfiles === "object" && !Array.isArray(savedProfiles)) {
+      Object.entries(savedProfiles).forEach(([name, rates]) => {
+        const key = customerRateProfileKey(name);
+        if (key && rates && typeof rates === "object" && !Array.isArray(rates)) {
+          profiles[key] = normalizeCustomerRates(rates);
+        }
+      });
+    }
+    customers.forEach((customer) => {
+      const key = customerRateProfileKey(customer.name);
+      if (key && !profiles[key]) profiles[key] = normalizeCustomerRates(customer.rates);
+    });
+    return profiles;
+  }
+
   function normalizeState(state) {
     const oldRates = state.rates || { 2: 70, 3: 400, 4: 800 };
     const migrateRates = (multiplier, perTypeRates = {}, payoutAmounts = false) => {
@@ -315,43 +390,47 @@
         const amount = Number(oldRate);
         const win = oldRate && Number.isFinite(amount)
           ? String(payoutAmounts ? amount / 1000 : amount)
-          : "";
+          : "1";
         rates[type] = { co: "1", win };
       });
       return rates;
     };
     if (Array.isArray(state.customers)) {
+      const customers = state.customers.map((customer) => {
+        const bets = Array.isArray(customer.bets) ? customer.bets : [];
+        const oldMultiplier = bets.find((bet) => bet.multiplier)?.multiplier;
+        const hasNestedRates = customer.rates && Object.values(customer.rates).some(
+          (rate) => rate && typeof rate === "object"
+        );
+        return {
+          ...customer,
+          rates: hasNestedRates
+            ? customer.rates
+            : customer.rates && typeof customer.rates === "object"
+              ? migrateRates("", customer.rates, true)
+              : migrateRates(customer.multiplier ?? oldMultiplier),
+          message: customer.message || "",
+          bets: bets.map(({ multiplier, ...bet }) => bet)
+        };
+      });
       return {
         ...state,
-        customers: state.customers.map((customer) => {
-          const bets = Array.isArray(customer.bets) ? customer.bets : [];
-          const oldMultiplier = bets.find((bet) => bet.multiplier)?.multiplier;
-          const hasNestedRates = customer.rates && Object.values(customer.rates).some(
-            (rate) => rate && typeof rate === "object"
-          );
-          return {
-            ...customer,
-            rates: hasNestedRates
-              ? customer.rates
-              : customer.rates && typeof customer.rates === "object"
-                ? migrateRates("", customer.rates, true)
-                : migrateRates(customer.multiplier ?? oldMultiplier),
-            message: customer.message || "",
-            bets: bets.map(({ multiplier, ...bet }) => bet)
-          };
-        })
+        customers,
+        rateProfiles: normalizeRateProfiles(customers, state.rateProfiles)
       };
     }
     const bets = Array.isArray(state.bets) ? state.bets : [];
     const oldMultiplier = bets.find((bet) => bet.multiplier)?.multiplier;
     const rates = migrateRates(oldMultiplier, oldRates);
+    const customers = [{
+      name: "",
+      rates,
+      message: "",
+      bets: bets.map(({ multiplier, ...bet }) => bet)
+    }];
     return {
-      customers: [{
-        name: "",
-        rates,
-        message: "",
-        bets: bets.map(({ multiplier, ...bet }) => bet)
-      }],
+      customers,
+      rateProfiles: normalizeRateProfiles(customers, state.rateProfiles),
       onlySpecial: state.onlySpecial === true,
       dark: state.dark === true
     };
@@ -431,6 +510,10 @@
     const sameBoardCombinations = [...boardIds].reduce((total, boardId) =>
       total + hitsByNumber.reduce((product, hits) => product * (hits.get(boardId) || 0), 1), 0);
     return Math.max(0, totalCombinations - sameBoardCombinations);
+  }
+
+  function betWinningAmount(enteredStake, winRate, matchCount) {
+    return enteredStake * winRate * matchCount;
   }
 
   function betStakeAmount(betType, board, stake, drawsForDate, numberCount = 0) {
@@ -525,7 +608,9 @@
 
         const specialOnly = onlySpecial || betType === "2";
         const matchCount = countBetMatches(selectedDraws, betType, numbers, board, specialOnly);
-        const winning = winValue && Number.isFinite(winRate) ? stake * winRate * matchCount : 0;
+        const winning = winValue && Number.isFinite(winRate)
+          ? betWinningAmount(enteredStake, winRate, matchCount)
+          : 0;
         customerWinning += winning;
         if (enteredToday) customerTodayWinning += winning;
       });
@@ -671,7 +756,7 @@
               board,
               document.getElementById("onlySpecial").checked || betType === "2"
             );
-            totals.winning += stake * Number(rate.win) * matches;
+            totals.winning += betWinningAmount(enteredStake, Number(rate.win), matches);
           }
         } else {
           missingRate = true;
@@ -817,6 +902,7 @@
         showToast(`Không đọc được dữ liệu cũ: ${error.message}`);
       }
     }
+    customerRateProfiles = state.rateProfiles || {};
     if (!state.customers.some((customer) => customer.bets?.length)) {
       state.customers = [{ name: "", rates: {}, message: "", bets: [] }];
     }
@@ -827,7 +913,7 @@
     document.getElementById("themeIcon").textContent = state.dark ? "☀" : "☾";
     stateLoaded = true;
 
-    if (!stored.saved || stored.state.version !== 7) {
+    if (!stored.saved || stored.state.version !== 7 || !stored.state.rateProfiles) {
       await requestJSON("/api/state", {
         method: "POST",
         body: JSON.stringify(currentState())

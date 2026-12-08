@@ -56,10 +56,11 @@ DEFAULT_STATE = {
     "version": STATE_VERSION,
     "customers": [{
         "name": "",
-        "rates": {rate_type: {"co": "", "win": ""} for rate_type in RATE_TYPES},
+        "rates": {rate_type: {"co": "1", "win": "1"} for rate_type in RATE_TYPES},
         "message": "",
         "bets": [{"type": "bao2", "board": "all", "number": "", "stake": ""}],
     }],
+    "rateProfiles": {},
     "onlySpecial": False,
     "dark": False,
 }
@@ -81,6 +82,10 @@ def sanitize_rate(value: object) -> str:
     whole, separator, fraction = rate.partition(".")
     fraction = fraction.rstrip("0")
     return f"{whole}.{fraction}" if separator and fraction else whole
+
+
+def customer_rate_profile_key(name: str) -> str:
+    return " ".join(name.strip().casefold().split())
 
 
 def convert_legacy_payout(value: object) -> str:
@@ -646,7 +651,7 @@ def validate_state(payload: object) -> dict[str, object]:
             "rates": {
                 legacy_rate_type: {
                     "co": "1",
-                    "win": legacy_rate if rate_type == legacy_rate_type else "",
+                    "win": legacy_rate if rate_type == legacy_rate_type and legacy_rate else "1",
                 }
                 for legacy_rate_type in RATE_TYPES
             },
@@ -680,7 +685,7 @@ def validate_state(payload: object) -> dict[str, object]:
                 )
             legacy_rate = sanitize_rate(customer_multiplier)
             rates = {
-                rate_type: {"co": "1", "win": legacy_rate}
+                rate_type: {"co": "1", "win": legacy_rate or "1"}
                 for rate_type in RATE_TYPES
             }
         elif any(isinstance(value, dict) for value in raw_customer_rates.values()):
@@ -689,14 +694,14 @@ def validate_state(payload: object) -> dict[str, object]:
                 pair = raw_customer_rates.get(rate_type, {})
                 pair = pair if isinstance(pair, dict) else {}
                 rates[rate_type] = {
-                    "co": sanitize_rate(pair.get("co", "")),
-                    "win": sanitize_rate(pair.get("win", "")),
+                    "co": sanitize_rate(pair.get("co", "")) or "1",
+                    "win": sanitize_rate(pair.get("win", "")) or "1",
                 }
         else:
             rates = {
                 rate_type: {
                     "co": "1",
-                    "win": convert_legacy_payout(raw_customer_rates.get(rate_type, "")),
+                    "win": convert_legacy_payout(raw_customer_rates.get(rate_type, "")) or "1",
                 }
                 for rate_type in RATE_TYPES
             }
@@ -753,9 +758,33 @@ def validate_state(payload: object) -> dict[str, object]:
             "bets": bets,
         })
 
+    raw_rate_profiles = payload.get("rateProfiles", {})
+    if not isinstance(raw_rate_profiles, dict):
+        raise ValueError("Danh sách hệ số đã lưu không hợp lệ.")
+    rate_profiles: dict[str, dict[str, dict[str, str]]] = {}
+    for profile_name, raw_profile in raw_rate_profiles.items():
+        profile_key = customer_rate_profile_key(str(profile_name)[:100])
+        if not profile_key:
+            continue
+        if not isinstance(raw_profile, dict):
+            raise ValueError("Hệ số đã lưu cho khách hàng không hợp lệ.")
+        rate_profiles[profile_key] = {}
+        for rate_type in RATE_TYPES:
+            pair = raw_profile.get(rate_type, {})
+            pair = pair if isinstance(pair, dict) else {}
+            rate_profiles[profile_key][rate_type] = {
+                "co": sanitize_rate(pair.get("co", "")) or "1",
+                "win": sanitize_rate(pair.get("win", "")) or "1",
+            }
+    for customer in customers:
+        profile_key = customer_rate_profile_key(customer["name"])
+        if profile_key:
+            rate_profiles.setdefault(profile_key, customer["rates"])
+
     return {
         "version": STATE_VERSION,
         "customers": customers,
+        "rateProfiles": rate_profiles,
         "onlySpecial": bool(payload.get("onlySpecial", False)),
         "dark": bool(payload.get("dark", False)),
     }

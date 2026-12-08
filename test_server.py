@@ -432,6 +432,52 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(state["customers"][0]["bets"][0]["type"], "da")
         self.assertEqual(state["customers"][0]["bets"][0]["number"], "11.22.33.44.55")
 
+    def test_customer_rate_profiles_survive_removing_the_customer_card(self):
+        migrated = server.validate_state({
+            "customers": [{
+                "name": "Khách A",
+                "rates": {"bao2": {"co": "1", "win": "70"}},
+                "bets": [],
+            }],
+        })
+        self.assertEqual(
+            migrated["rateProfiles"]["khách a"]["bao2"],
+            {"co": "1", "win": "70"},
+        )
+
+        state = server.validate_state({
+            "rateProfiles": {
+                "  KHÁCH   A ": {
+                    "bao2": {"co": "0.5", "win": "75"},
+                },
+            },
+            "customers": [],
+        })
+
+        self.assertEqual(
+            state["rateProfiles"]["khách a"]["bao2"],
+            {"co": "0.5", "win": "75"},
+        )
+        reloaded = server.validate_state({
+            "rateProfiles": state["rateProfiles"],
+            "customers": [],
+        })
+        self.assertEqual(reloaded["rateProfiles"], state["rateProfiles"])
+
+    def test_new_customer_rates_default_to_one(self):
+        state = server.validate_state({
+            "customers": [{"name": "Khách mới", "bets": []}],
+        })
+
+        self.assertEqual(
+            state["customers"][0]["rates"]["bao2"],
+            {"co": "1", "win": "1"},
+        )
+        self.assertEqual(
+            state["rateProfiles"]["khách mới"]["headtail"],
+            {"co": "1", "win": "1"},
+        )
+
     def test_validate_state_migrates_existing_single_customer_data(self):
         state = server.validate_state({
             "bets": [{"type": "2", "number": "23", "stake": "10.000"}],
@@ -442,7 +488,7 @@ class DatabaseTests(unittest.TestCase):
 
         self.assertEqual(len(state["customers"]), 1)
         self.assertEqual(state["customers"][0]["rates"]["2"], {"co": "1", "win": "70"})
-        self.assertEqual(state["customers"][0]["rates"]["3"], {"co": "1", "win": ""})
+        self.assertEqual(state["customers"][0]["rates"]["3"], {"co": "1", "win": "1"})
         self.assertNotIn("multiplier", state["customers"][0]["bets"][0])
         self.assertTrue(state["onlySpecial"])
 
@@ -537,7 +583,7 @@ class DatabaseTests(unittest.TestCase):
         rates = state["customers"][0]["rates"]
         self.assertEqual(rates["bao2"], {"co": "1", "win": "75"})
         self.assertEqual(rates["xien3"], {"co": "1", "win": "125.5"})
-        self.assertEqual(rates["2"], {"co": "1", "win": ""})
+        self.assertEqual(rates["2"], {"co": "1", "win": "1"})
 
     def test_validate_state_preserves_and_sanitizes_split_customer_rates(self):
         state = server.validate_state({
