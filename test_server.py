@@ -2,6 +2,7 @@ import http.cookiejar
 import json
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -79,6 +80,21 @@ class ResultParsingTests(unittest.TestCase):
                 {"type": "xiu3", "board": "all", "number": "254", "stake": "10000"},
                 {"type": "xien3", "board": "all", "number": "10.01.11", "stake": "3000"},
                 {"type": "xien4", "board": "all", "number": "10.01.11.12", "stake": "4000"},
+            ],
+        )
+
+    def test_parse_two_to_five_number_da_bets_and_stakes(self):
+        bets = server.parse_bet_message(
+            "00.01da1n, 02.03.04 đá 1n, 11.22.33.44da1n2d, 11.22.33.44.55da1n"
+        )
+
+        self.assertEqual(
+            [(bet["type"], bet["number"], bet["stake"]) for bet in bets],
+            [
+                ("da", "00.01", "1000"),
+                ("da", "02.03.04", "1000"),
+                ("da", "11.22.33.44", "2000"),
+                ("da", "11.22.33.44.55", "1000"),
             ],
         )
 
@@ -196,7 +212,17 @@ class AuthenticationTests(unittest.TestCase):
                     self.assertEqual(response.exception.code, 403)
                     state_response = staff.open(f"{base_url}/api/state", timeout=5)
                     self.assertEqual(state_response.status, 200)
+                    self.assertIn(
+                        f"Max-Age={server.AUTH_SESSION_COOKIE_MAX_AGE}",
+                        state_response.headers.get("Set-Cookie", ""),
+                    )
                     state_response.read()
+                    with server.connect_db() as connection:
+                        session = connection.execute(
+                            "SELECT expires_at FROM auth_sessions WHERE user_id = ?",
+                            (staff_id,),
+                        ).fetchone()
+                    self.assertIsNone(session["expires_at"])
 
                     http_server.shutdown()
                     http_server.server_close()
@@ -256,6 +282,56 @@ class AuthenticationTests(unittest.TestCase):
                     "replacement-admin-password", str(admin["password_hash"])
                 ))
 
+    def test_existing_expiring_sessions_migrate_to_indefinite(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            data_dir = Path(temp_dir)
+            with patch.object(server, "DATA_DIR", data_dir), patch.object(
+                server, "DATABASE", data_dir / "auth.sqlite3"
+            ):
+                with server.connect_db() as connection:
+                    connection.executescript(
+                        """
+                        CREATE TABLE users (
+                            id INTEGER PRIMARY KEY,
+                            username TEXT NOT NULL UNIQUE,
+                            password_hash TEXT NOT NULL,
+                            role TEXT NOT NULL CHECK (role IN ('admin', 'staff')),
+                            is_active INTEGER NOT NULL DEFAULT 1,
+                            created_at TEXT NOT NULL
+                        );
+                        CREATE TABLE auth_sessions (
+                            token_hash TEXT PRIMARY KEY,
+                            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                            expires_at REAL NOT NULL
+                        );
+                        CREATE INDEX idx_auth_sessions_expiry ON auth_sessions (expires_at);
+                        INSERT INTO users (id, username, password_hash, role, created_at)
+                            VALUES (1, 'admin', 'placeholder', 'admin', '2026-01-01');
+                        """
+                    )
+                    connection.executemany(
+                        "INSERT INTO auth_sessions (token_hash, user_id, expires_at) VALUES (?, 1, ?)",
+                        [
+                            ("valid-session", time.time() + 3600),
+                            ("expired-session", time.time() - 1),
+                        ],
+                    )
+
+                server.initialize_db()
+
+                with server.connect_db() as connection:
+                    migrated = connection.execute(
+                        "SELECT token_hash, expires_at FROM auth_sessions"
+                    ).fetchall()
+                    expires_column = next(
+                        row for row in connection.execute("PRAGMA table_info(auth_sessions)")
+                        if row["name"] == "expires_at"
+                    )
+                self.assertEqual(len(migrated), 1)
+                self.assertEqual(migrated[0]["token_hash"], "valid-session")
+                self.assertIsNone(migrated[0]["expires_at"])
+                self.assertEqual(expires_column["notnull"], 0)
+
 
 class DatabaseTests(unittest.TestCase):
     def setUp(self):
@@ -290,6 +366,21 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(response["availableDates"], ["2026-12-07"])
         self.assertEqual(len(response["draws"]), 1)
         self.assertEqual(response["draws"][0]["numbers"], [{"prize": "DB", "number": "54321"}])
+
+    def test_validate_state_preserves_da_combinations(self):
+        state = server.validate_state({
+            "customers": [{
+                "name": "Khách A",
+                "bets": [{
+                    "type": "da",
+                    "number": "11.22.33.44.55",
+                    "stake": "1000",
+                }],
+            }],
+        })
+
+        self.assertEqual(state["customers"][0]["bets"][0]["type"], "da")
+        self.assertEqual(state["customers"][0]["bets"][0]["number"], "11.22.33.44.55")
 
     def test_validate_state_migrates_existing_single_customer_data(self):
         state = server.validate_state({

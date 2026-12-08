@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "so-xo-static-v2";
+const CACHE_NAME = "so-xo-static-v3";
 const APP_ASSETS = ["/", "/styles.css", "/app.js", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {

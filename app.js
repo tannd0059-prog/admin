@@ -10,7 +10,7 @@
   const historyDrawCache = new Map();
   let historyLoadDate = "";
 
-  const RATE_TYPES = ["2", "bao2", "3", "xiu3", "4", "head", "tail", "headtail", "straight", "xien3", "xien4"];
+  const RATE_TYPES = ["2", "bao2", "3", "xiu3", "4", "head", "tail", "headtail", "da", "straight", "xien3", "xien4"];
 
   function localDateISO() {
     const date = new Date();
@@ -358,7 +358,7 @@
   }
 
   function betNumbers(betType, value) {
-    if (["straight", "xien3", "xien4"].includes(betType)) {
+    if (["da", "straight", "xien3", "xien4"].includes(betType)) {
       return value.split(".").map((number) => number.trim()).filter(Boolean);
     }
     const length = betType === "bao2" || betType === "2" || betType === "headtail"
@@ -385,7 +385,7 @@
   }
 
   function countBetMatches(drawsForDate, betType, numbers, board, specialOnly) {
-    const isCombination = ["straight", "xien3", "xien4"].includes(betType);
+    const isCombination = ["da", "straight", "xien3", "xien4"].includes(betType);
     if (!isCombination) {
       const number = numbers[0];
       return drawsForDate.reduce((count, draw) => {
@@ -408,6 +408,17 @@
 
     const hitsByNumber = numbers.map((number) => countHitsByBoard(drawsForDate, number, board, specialOnly));
     const boardIds = new Set(hitsByNumber.flatMap((hits) => [...hits.keys()]));
+    if (betType === "da") {
+      let total = 0;
+      for (let first = 0; first < hitsByNumber.length; first += 1) {
+        for (let second = first + 1; second < hitsByNumber.length; second += 1) {
+          boardIds.forEach((boardId) => {
+            total += (hitsByNumber[first].get(boardId) || 0) * (hitsByNumber[second].get(boardId) || 0);
+          });
+        }
+      }
+      return total;
+    }
     if (betType === "straight" || board !== "all") {
       return [...boardIds].reduce((total, boardId) => {
         const combinations = hitsByNumber.reduce((product, hits) => product * (hits.get(boardId) || 0), 1);
@@ -422,9 +433,20 @@
     return Math.max(0, totalCombinations - sameBoardCombinations);
   }
 
-  function betStakeAmount(betType, board, stake, drawsForDate) {
+  function betStakeAmount(betType, board, stake, drawsForDate, numberCount = 0) {
     if (betType === "headtail") return stake * 2;
     if (betType === "xiu3") return stake * (board === "all" ? drawsForDate.length || 1 : 1);
+    if (betType === "da") {
+      const combinations = numberCount * (numberCount - 1) / 2;
+      if (board !== "all") {
+        const region = board.split("|", 1)[0];
+        return stake * combinations * (region === "central" || region === "south" ? 36 : 1);
+      }
+      const regionalDraws = drawsForDate.filter((draw) => draw.region === "central" || draw.region === "south");
+      const northDraws = drawsForDate.filter((draw) => draw.region === "north");
+      const drawMultiplier = regionalDraws.length * 36 + northDraws.length;
+      return stake * combinations * (drawMultiplier || 36);
+    }
     const multiplier = betType === "bao2" ? 18 : betType === "3" ? 17 : 1;
     if (multiplier === 1) return stake;
     if (board !== "all") {
@@ -478,7 +500,7 @@
         const numbers = betNumbers(betType, row.querySelector(".bet-number").value);
         const board = row.querySelector(".bet-board").value;
         const enteredStake = parseNumber(row.querySelector(".bet-stake").value);
-        const stake = betStakeAmount(betType, board, enteredStake, selectedDraws);
+        const stake = betStakeAmount(betType, board, enteredStake, selectedDraws, numbers.length);
         const rate = rates[betType] || {};
         const coValue = rate.co || "";
         const winValue = rate.win || "";
@@ -634,7 +656,7 @@
         const numbers = betNumbers(betType, row.querySelector(".bet-number").value);
         const enteredStake = parseNumber(row.querySelector(".bet-stake").value);
         const board = row.querySelector(".bet-board").value;
-        const stake = betStakeAmount(betType, board, enteredStake, historyDraws);
+        const stake = betStakeAmount(betType, board, enteredStake, historyDraws, numbers.length);
         if (!numbers.length || !stake) return;
         const rate = rates[betType] || {};
         totals.stake += stake;
@@ -897,7 +919,7 @@
       appStarted = false;
       setStatus(`Không kết nối được backend/database: ${error.message}`, false);
       document.getElementById("resultsList").innerHTML =
-        '<p class="empty-state">Hãy chạy ứng dụng bằng lệnh <code>python server.py</code>.</p>';
+        '<p class="empty-state">Hãy chạy ứng dụng bằng lệnh <code>python app.py</code>.</p>';
       showToast("Không tải được dữ liệu từ database");
     }
   }

@@ -32,7 +32,7 @@ DATABASE = DATA_DIR / "lottery.sqlite3"
 SOURCE_URL = "https://xskt.com.vn/"
 SOURCE_NAME = "XSKT.com.vn (nguồn tổng hợp độc lập, không phải cơ quan xổ số)"
 STATE_VERSION = 7
-RATE_TYPES = ("2", "bao2", "3", "xiu3", "4", "head", "tail", "headtail", "straight", "xien3", "xien4")
+RATE_TYPES = ("2", "bao2", "3", "xiu3", "4", "head", "tail", "headtail", "da", "straight", "xien3", "xien4")
 REGIONS = {
     "MB0": ("north", "Miền Bắc"),
     "MN0": ("south", "Miền Nam"),
@@ -65,7 +65,7 @@ DEFAULT_STATE = {
 SYNC_LOCK = threading.Lock()
 AUTH_LOCK = threading.Lock()
 AUTH_LOGIN_ATTEMPTS: dict[str, list[float]] = {}
-AUTH_SESSION_SECONDS = 30 * 24 * 60 * 60
+AUTH_SESSION_COOKIE_MAX_AGE = 400 * 24 * 60 * 60
 AUTH_ITERATIONS = 600_000
 
 
@@ -152,11 +152,29 @@ def initialize_db() -> None:
             CREATE TABLE IF NOT EXISTS auth_sessions (
                 token_hash TEXT PRIMARY KEY,
                 user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                expires_at REAL NOT NULL
+                expires_at REAL
             );
-            CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry
-                ON auth_sessions (expires_at);
             """
+        )
+        session_columns = connection.execute("PRAGMA table_info(auth_sessions)").fetchall()
+        if any(row["name"] == "expires_at" and row["notnull"] for row in session_columns):
+            connection.execute("ALTER TABLE auth_sessions RENAME TO auth_sessions_legacy")
+            connection.execute(
+                """CREATE TABLE auth_sessions (
+                    token_hash TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    expires_at REAL
+                )"""
+            )
+            connection.execute(
+                """INSERT INTO auth_sessions (token_hash, user_id, expires_at)
+                   SELECT token_hash, user_id, NULL FROM auth_sessions_legacy
+                   WHERE expires_at > ?""",
+                (time.time(),),
+            )
+            connection.execute("DROP TABLE auth_sessions_legacy")
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry ON auth_sessions (expires_at)"
         )
         legacy_hash = read_metadata(connection, "password_hash")
         user_count = connection.execute("SELECT COUNT(*) AS count FROM users").fetchone()["count"]
@@ -489,27 +507,36 @@ def request_user(handler: BaseHTTPRequestHandler) -> dict[str, object] | None:
         ).fetchone()
         if row is None:
             return None
-        if row["expires_at"] <= now or not row["is_active"]:
+        if (row["expires_at"] is not None and row["expires_at"] <= now) or not row["is_active"]:
             connection.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (session_hash,))
             return None
+        handler.session_token_to_refresh = session
         return dict(row)
+
+
+def session_cookie(handler: BaseHTTPRequestHandler, token: str) -> str:
+    cookie = (
+        f"lottery_session={token}; HttpOnly; SameSite=Strict; Path=/; "
+        f"Max-Age={AUTH_SESSION_COOKIE_MAX_AGE}"
+    )
+    if request_is_secure(handler):
+        cookie += "; Secure"
+    return cookie
 
 
 def issue_session(handler: BaseHTTPRequestHandler, user_id: int) -> None:
     token = secrets.token_urlsafe(32)
     session_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    expires_at = time.time() + AUTH_SESSION_SECONDS
     with connect_db() as connection:
-        connection.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (time.time(),))
+        connection.execute(
+            "DELETE FROM auth_sessions WHERE expires_at IS NOT NULL AND expires_at <= ?",
+            (time.time(),),
+        )
         connection.execute(
             "INSERT INTO auth_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
-            (session_hash, user_id, expires_at),
+            (session_hash, user_id, None),
         )
-    secure = request_is_secure(handler)
-    cookie = f"lottery_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={AUTH_SESSION_SECONDS}"
-    if secure:
-        cookie += "; Secure"
-    handler.send_header("Set-Cookie", cookie)
+    handler.send_header("Set-Cookie", session_cookie(handler, token))
 
 
 def revoke_user_sessions(connection: sqlite3.Connection, user_id: int) -> None:
@@ -691,6 +718,13 @@ def validate_state(payload: object) -> dict[str, object]:
                 if len(set(parts)) != len(parts):
                     raise ValueError("Các số trong tổ hợp đá/xiên không được lặp.")
                 number = ".".join(parts)
+            elif bet_type == "da":
+                parts = raw_number.split(".")
+                if not 2 <= len(parts) <= 5 or any(not re.fullmatch(r"\d{2}", part) for part in parts):
+                    raise ValueError("Cược đá cần từ 2 đến 5 số có hai chữ số, ngăn cách bằng dấu chấm.")
+                if len(set(parts)) != len(parts):
+                    raise ValueError("Các số trong tổ hợp đá không được lặp.")
+                number = ".".join(parts)
             else:
                 number = re.sub(r"\D", "", raw_number)[:6]
                 if bet_type in {"head", "tail"} and len(number) > 1:
@@ -756,8 +790,8 @@ def parse_bet_message(
                 (?P<headtail_amount>\d+)n)
             |(?P<edge>(?P<edge_kind>đầu|dau|head|đuôi|duoi|tail|d|t)\s*
                 (?P<edge_number>\d)\s*b?\s*(?P<edge_amount>\d+)n)
-            |(?P<combo>(?P<combo_numbers>\d{2}(?:\.\d{2}){1,3})\s*
-                (?P<combo_kind>dt|đá\s*thẳng|da\s*thang|dx)\s*
+            |(?P<combo>(?P<combo_numbers>\d{2}(?:\.\d{2}){1,4})\s*
+                (?P<combo_kind>dt|đá\s*thẳng|da\s*thang|đá|da|dx)\s*
                 (?P<combo_amount>\d+)n)
         )
         \s*(?P<stake_multiplier>[234][dđ])?
@@ -798,7 +832,11 @@ def parse_bet_message(
         else:
             numbers = match.group("combo_numbers").split(".")
             combo_kind = match.group("combo_kind").casefold().replace(" ", "")
-            if combo_kind in {"dt", "đáthẳng", "dathang"}:
+            if combo_kind in {"đá", "da"}:
+                if not 2 <= len(numbers) <= 5:
+                    raise ValueError("Cược đá cần chọn từ hai đến năm số.")
+                bet_type = "da"
+            elif combo_kind in {"dt", "đáthẳng", "dathang"}:
                 if len(numbers) != 2:
                     raise ValueError("Đá thẳng cần đúng hai số có hai chữ số.")
                 bet_type = "straight"
@@ -840,12 +878,18 @@ def parse_bet_message(
 class RequestHandler(BaseHTTPRequestHandler):
     server_version = "LotteryCalculator/1.0"
 
+    def refresh_session_cookie(self) -> None:
+        token = getattr(self, "session_token_to_refresh", None)
+        if token:
+            self.send_header("Set-Cookie", session_cookie(self, token))
+
     def send_json(self, status: int, data: dict[str, object]) -> None:
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.refresh_session_cookie()
         self.end_headers()
         self.wfile.write(body)
 

@@ -3,8 +3,8 @@ services:
     name: so-tinh-xo-so
     runtime: python
     plan: starter
-    buildCommand: python -m py_compile server.py
-    startCommand: python server.py
+    buildCommand: python -m py_compile app.py server.py
+    startCommand: python app.py
     envVars:
       - key: LOTTERY_HOST
         value: 0.0.0.0

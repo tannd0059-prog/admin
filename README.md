@@ -7,7 +7,7 @@
 Cần Python 3.10 trở lên; không cần cài thư viện ngoài.
 
 ```powershell
-python server.py
+python app.py
 ```
 
 Mở http://127.0.0.1:4173/. Tệp cơ sở dữ liệu được tạo tại `data/lottery.sqlite3`.
@@ -62,7 +62,7 @@ thoại tin cậy. Không mở ứng dụng ra Internet công cộng.
    ```powershell
    $env:LOTTERY_TLS_CERT = (Resolve-Path data\lan-cert.pem).Path
    $env:LOTTERY_TLS_KEY = (Resolve-Path data\lan-key.pem).Path
-   python server.py
+   python app.py
    ```
 
    Khóa riêng đặt trong `data/` (đã bỏ qua khỏi Git). Cổng HTTPS mặc định là
@@ -80,9 +80,10 @@ bắt buộc để tránh gửi mật khẩu qua Wi-Fi dưới dạng văn bản
 Admin đăng nhập bằng `admin` và mật khẩu đã tạo ở bước đầu. Trong mục **Khách
 hàng**, Admin có thể tạo tài khoản Nhân viên, khóa/mở khóa tài khoản và đặt lại
 mật khẩu. Mật khẩu mới cần ít nhất 12 ký tự. Khóa tài khoản sẽ chấm dứt các
-phiên đăng nhập hiện tại của tài khoản đó. Sau khi đăng nhập, tài khoản được
-duy trì đăng nhập tối đa 30 ngày và phiên vẫn còn sau khi server khởi động lại;
-đặt lại mật khẩu hoặc khóa tài khoản sẽ thu hồi phiên ngay lập tức.
+phiên đăng nhập hiện tại của tài khoản đó. Phiên phía server không tự hết hạn
+và vẫn còn sau khi khởi động lại; cookie được lưu 400 ngày, gia hạn khi tiếp
+tục sử dụng ứng dụng. Đăng xuất, đặt lại mật khẩu hoặc khóa tài khoản sẽ thu
+hồi phiên.
 
 Nhân viên đăng nhập bằng tên đăng nhập và mật khẩu do Admin cấp. Nhân viên có
 thể thêm/sửa khách hàng, nhập/sửa vé và hệ số, xem lịch sử/kết quả; không thể
@@ -100,7 +101,8 @@ riêng của từng khách, tin nhắn chưa xử lý, cài đặt giao diện v
 từng ngày. Thông tin nhập được tự lưu sau khi thay đổi; có thể dán cú
 pháp `23b10n` (bao 2), `245b10n` (bao 3), `245xc10n` (Xỉu chủ 3 số),
 `dau3b10n`/`duoi3b10n` (đầu/đuôi), `30dd10n` (đầu đuôi),
-`Hà Nội:10.11dt10n` (đá thẳng),
+`00.01da1n` (đá 2 số), `02.03.04da1n` (đá 3 số),
+`11.22.33.44.55da1n` (đá 5 số), `Hà Nội:10.11dt10n` (đá thẳng),
 `10.01.11dx3n` (xiên 3) và `10.01.11.12dx4n` (xiên 4). Tiền sau mã cược là
 đơn vị nghìn đồng; loại xiên được xác định theo số lượng số trước `dx`, không
 phải số tiền sau `dx`. Đá thẳng cần ghi tên đài; xiên không ghi tên đài sẽ dò
@@ -118,7 +120,9 @@ ví dụ `245b10n4d` tính thành 40.000đ tiền mỗi lô trước hệ số s
 Cược **Xỉu chủ 3 số** chỉ dò G7 và 3 số cuối giải Đặc biệt, dùng cặp hệ số
 Cò/Trúng riêng. Một đài tính tiền cược ×1; nếu chọn “Tất cả đài” thì nhân với
 số đài có kết quả trong kỳ. Khi ghi tên từng đài trong tin nhắn, mỗi dòng tính
-một đài và được cộng lại. **Đầu đuôi** chỉ dò G8 (G7 ở
+một đài và được cộng lại. **Đá 2–5 số** tạo lần lượt 1, 3, 6 hoặc 10 cặp số; tiền cược tổng nhân
+với số cặp và nhân 36 cho mỗi đài miền Trung/Nam. Hệ số Cò và Trúng riêng
+được áp dụng trên tổng tiền cược. **Đầu đuôi** chỉ dò G8 (G7 ở
 Miền Bắc, là vị trí đầu) và hai số cuối giải Đặc biệt (vị trí đuôi); tiền cược
 đầu đuôi được nhân 2. **Bao 2 số** và **Bao 3 số** dò đuôi tương ứng ở tất cả
 giải; **Đầu** và **Đuôi** dò chữ số tương ứng của hai số cuối mỗi giải.
