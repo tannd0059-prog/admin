@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sổ tính xổ số</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Quản lý vé số</p>
+        <h1>Sổ tính xổ số</h1>
+      </div>
+      <button class="icon-button" id="themeToggle" type="button" aria-label="Đổi giao diện">
+        <span id="themeIcon">☾</span>
+      </button>
+    </header>
+
+    <nav class="section-nav" aria-label="Danh mục">
+      <button class="section-tab active" type="button" data-view="overviewView" aria-current="page">Tổng quan</button>
+      <button class="section-tab" type="button" data-view="customersView">Khách hàng</button>
+      <button class="section-tab" type="button" data-view="historyView">Lịch sử theo ngày</button>
+      <button class="section-tab" type="button" data-view="resultsView">Kết quả các miền</button>
+    </nav>
+
+    <section id="overviewView" class="view-section">
+      <div class="panel">
+        <div class="panel-heading overview-heading">
+          <div>
+            <div>
+              <span class="step">₫</span>
+              <h2>Doanh thu hôm nay</h2>
+            </div>
+            <p id="todayDate" class="overview-date"></p>
+          </div>
+          <span id="todayDrawContext" class="overview-context"></span>
+        </div>
+        <div class="summary-grid overview-summary">
+          <article class="summary-card">
+            <div class="summary-icon violet">↗</div>
+            <div>
+              <p>Tiền cược nhập hôm nay</p>
+              <strong id="todayStake">0 ₫</strong>
+            </div>
+          </article>
+          <article class="summary-card">
+            <div class="summary-icon green">%</div>
+            <div>
+              <p>Tổng cò</p>
+              <strong id="todayCo">0 ₫</strong>
+            </div>
+          </article>
+          <article class="summary-card">
+            <div class="summary-icon green">₫</div>
+            <div>
+              <p>Tiền trúng phải trả</p>
+              <strong id="todayWinning">0 ₫</strong>
+            </div>
+          </article>
+          <article class="summary-card accent">
+            <div class="summary-icon amber">=</div>
+            <div>
+              <p>Cò − tiền trúng</p>
+              <strong id="todayNet">0 ₫</strong>
+            </div>
+          </article>
+        </div>
+        <p class="overview-note">Cò = tiền cược × hệ số cò. Tiền trúng = tiền cược × hệ số trúng × số lần trúng theo kỳ đang chọn.</p>
+        <p id="todayRateWarning" class="rate-warning" hidden>Có cược hôm nay chưa cài đủ hệ số cò / trúng theo loại; số tiền tương ứng chưa được tính.</p>
+        <h3 class="subheading">Khách hàng hôm nay</h3>
+        <div class="table-scroll">
+          <table class="daily-table">
+            <thead>
+              <tr><th>Khách hàng</th><th>Tiền cược</th><th>Cò</th><th>Tiền trúng</th><th>Cò − trúng</th></tr>
+            </thead>
+            <tbody id="todayCustomers"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="historyView" class="view-section" hidden>
+      <section class="panel">
+        <div class="panel-heading">
+          <div>
+            <span class="step">↻</span>
+            <h2>Lịch sử theo ngày</h2>
+          </div>
+        </div>
+        <div class="history-toolbar">
+          <label>Ngày nhập cược
+            <select id="historyDate" aria-label="Ngày nhập cược trong lịch sử" disabled>
+              <option value="">Chưa có dữ liệu cược</option>
+            </select>
+          </label>
+          <p id="historyResultStatus" class="overview-note" role="status">Chọn ngày để xem lịch sử.</p>
+        </div>
+        <div class="summary-grid financial-summary">
+          <article class="summary-card">
+            <div class="summary-icon violet">↗</div>
+            <div><p>Tổng tiền cược</p><strong id="historyStake">0 ₫</strong></div>
+          </article>
+          <article class="summary-card">
+            <div class="summary-icon green">%</div>
+            <div><p>Tổng cò</p><strong id="historyCo">0 ₫</strong></div>
+          </article>
+          <article class="summary-card">
+            <div class="summary-icon green">₫</div>
+            <div><p>Tiền trúng</p><strong id="historyWinning">0 ₫</strong></div>
+          </article>
+          <article class="summary-card accent">
+            <div class="summary-icon amber">=</div>
+            <div><p>Cò − tiền trúng</p><strong id="historyNet">0 ₫</strong></div>
+          </article>
+        </div>
+        <p id="historyRateWarning" class="rate-warning" hidden>Ngày này có cược chưa cài đủ hệ số Cò / Trúng.</p>
+        <h3 class="subheading">Tổng hợp theo khách hàng</h3>
+        <div class="table-scroll">
+          <table class="daily-table">
+            <thead>
+              <tr><th>Khách hàng</th><th>Tiền cược</th><th>Cò</th><th>Tiền trúng</th><th>Cò − trúng</th></tr>
+            </thead>
+            <tbody id="historyCustomers"></tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
+    <section id="resultsView" class="view-section" hidden>
+    <section class="panel prize-panel">
+      <div class="panel-heading">
+        <div>
+          <span class="step">1</span>
+          <h2>Kết quả xổ số</h2>
+        </div>
+        <button class="primary-button" id="syncResults" type="button">↻ Cập nhật</button>
+      </div>
+      <div class="results-toolbar">
+        <label>Ngày mở thưởng
+          <select id="resultDate" aria-label="Ngày mở thưởng"></select>
+        </label>
+        <label>Khu vực
+          <select id="regionFilter" aria-label="Lọc khu vực">
+            <option value="all">Cả 3 miền</option>
+            <option value="north">Miền Bắc</option>
+            <option value="central">Miền Trung</option>
+            <option value="south">Miền Nam</option>
+          </select>
+        </label>
+      </div>
+      <div class="source-status">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="syncStatus">Đang kết nối cơ sở dữ liệu…</span>
+        <a id="sourceLink" href="https://xskt.com.vn/" target="_blank" rel="noopener noreferrer">Nguồn tham khảo: XSKT.com.vn</a>
+      </div>
+      <div id="resultsList" class="results-list" aria-live="polite">
+        <p class="empty-state">Đang tải kết quả…</p>
+      </div>
+    </section>
+    </section>
+
+    <section id="customersView" class="view-section" hidden>
+    <section class="panel bets-panel">
+      <div class="panel-heading">
+        <div>
+          <span class="step">2</span>
+          <h2>Khách hàng và vé cược</h2>
+        </div>
+        <button class="primary-button" id="addCustomer" type="button">+ Thêm khách hàng</button>
+      </div>
+      <div id="customersList" class="customers-list"></div>
+    </section>
+
+    <section class="summary-grid financial-summary">
+      <article class="summary-card">
+        <div class="summary-icon violet">↗</div>
+        <div>
+          <p>Tổng tiền cược</p>
+          <strong id="totalStake">0 ₫</strong>
+        </div>
+      </article>
+      <article class="summary-card">
+        <div class="summary-icon green">%</div>
+        <div>
+          <p>Tổng cò</p>
+          <strong id="totalCo">0 ₫</strong>
+        </div>
+      </article>
+      <article class="summary-card">
+        <div class="summary-icon green">₫</div>
+        <div>
+          <p>Tổng tiền trúng</p>
+          <strong id="totalWinning">0 ₫</strong>
+        </div>
+      </article>
+      <article class="summary-card accent">
+        <div class="summary-icon amber">=</div>
+        <div>
+          <p>Cò − tiền trúng</p>
+          <strong id="netAmount">0 ₫</strong>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel payout-panel">
+      <div class="panel-heading">
+        <div>
+          <span class="step">3</span>
+          <h2>Đối chiếu kết quả</h2>
+        </div>
+      </div>
+      <label class="checkbox special-checkbox">
+        <input type="checkbox" id="onlySpecial">
+        <span>Chỉ đối chiếu giải đặc biệt</span>
+      </label>
+    </section>
+
+    <button class="calculate-button" id="calculate" type="button">Tính tiền ngay</button>
+    </section>
+  </main>
+
+  <template id="customerTemplate">
+    <article class="customer-card">
+      <header class="customer-header">
+        <div class="customer-name-wrap">
+          <span class="customer-avatar">KH</span>
+          <input class="customer-name" type="text" maxlength="100" placeholder="Nhập tên khách hàng" aria-label="Tên khách hàng">
+        </div>
+        <div class="customer-totals">
+          <span>Cược <strong class="customer-stake">0 ₫</strong></span>
+          <span>Cò <strong class="customer-co">0 ₫</strong></span>
+          <span>Trúng <strong class="customer-winning">0 ₫</strong></span>
+          <span>Cò − trúng <strong class="customer-net">0 ₫</strong></span>
+          <span class="customer-outcome pending">Chưa nhập cược</span>
+        </div>
+        <button class="remove-customer" type="button" aria-label="Xóa khách hàng">×</button>
+      </header>
+      <details class="customer-rates">
+        <summary>Cài hệ số Cò và Trúng riêng cho từng loại cược</summary>
+        <div class="rate-fields">
+          <fieldset class="rate-pair"><legend>Bao 2 số</legend><label>Cò<input class="customer-rate-input" data-rate-type="bao2" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò bao 2 số"></label><label>Trúng<input class="customer-rate-input" data-rate-type="bao2" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng bao 2 số"></label></fieldset>
+          <fieldset class="rate-pair"><legend>Bao 3 số</legend><label>Cò<input class="customer-rate-input" data-rate-type="3" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò bao 3 số"></label><label>Trúng<input class="customer-rate-input" data-rate-type="3" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng bao 3 số"></label></fieldset>
+          <fieldset class="rate-pair"><legend>Bốn số</legend><label>Cò<input class="customer-rate-input" data-rate-type="4" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò bốn số"></label><label>Trúng<input class="customer-rate-input" data-rate-type="4" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng bốn số"></label></fieldset>
+          <fieldset class="rate-pair"><legend>Đầu</legend><label>Cò<input class="customer-rate-input" data-rate-type="head" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò đầu"></label><label>Trúng<input class="customer-rate-input" data-rate-type="head" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng đầu"></label></fieldset>
+          <fieldset class="rate-pair"><legend>Đuôi</legend><label>Cò<input class="customer-rate-input" data-rate-type="tail" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò đuôi"></label><label>Trúng<input class="customer-rate-input" data-rate-type="tail" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng đuôi"></label></fieldset>
+          <fieldset class="rate-pair"><legend>Đầu đuôi (G8/G7 + ĐB)</legend><label>Cò<input class="customer-rate-input" data-rate-type="headtail" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò đầu đuôi"></label><label>Trúng<input class="customer-rate-input" data-rate-type="headtail" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng đầu đuôi"></label></fieldset>
+          <fieldset class="rate-pair"><legend>Đá thẳng</legend><label>Cò<input class="customer-rate-input" data-rate-type="straight" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò đá thẳng"></label><label>Trúng<input class="customer-rate-input" data-rate-type="straight" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng đá thẳng"></label></fieldset>
+          <fieldset class="rate-pair"><legend>Xiên 3</legend><label>Cò<input class="customer-rate-input" data-rate-type="xien3" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò xiên 3"></label><label>Trúng<input class="customer-rate-input" data-rate-type="xien3" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng xiên 3"></label></fieldset>
+          <fieldset class="rate-pair"><legend>Xiên 4</legend><label>Cò<input class="customer-rate-input" data-rate-type="xien4" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò xiên 4"></label><label>Trúng<input class="customer-rate-input" data-rate-type="xien4" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng xiên 4"></label></fieldset>
+        </div>
+        <input class="customer-rate-input" data-rate-type="2" data-rate-kind="co" type="hidden">
+        <input class="customer-rate-input" data-rate-type="2" data-rate-kind="win" type="hidden">
+        <p class="rate-hint">Ví dụ hệ số trúng 75, cược 10.000đ trúng một lần thì tiền trả là 750.000đ. Cò = tiền cược × hệ số cò.</p>
+      </details>
+      <div class="message-entry">
+        <span class="message-label">Dán tin nhắn cược</span>
+        <textarea class="customer-message" rows="2" placeholder="Ví dụ: 23b10n, 30dd10n, 10.01.11dx3n" aria-label="Tin nhắn cược"></textarea>
+        <button class="parse-message" type="button">Nhận cược và dò</button>
+        <p class="message-help">Cú pháp: <code>23b10n</code> (bao 2), <code>245b10n</code>/<code>254xc10n</code> (bao 3), <code>dau3b10n</code>, <code>duoi3b10n</code>, <code>30dd10n</code> (đầu đuôi: G8/G7 và 2 số cuối ĐB), <code>Hà Nội:10.11dt10n</code> (đá thẳng), <code>10.01.11dx3n</code> (xiên 3), <code>10.01.11.12dx4n</code> (xiên 4). Số theo sau mã cược là tiền cược đơn vị nghìn; loại xiên được xác định theo số lượng số phía trước <code>dx</code>. Xiên không ghi đài dò các số xuất hiện ở nhiều đài; ghi tên đài để giới hạn tại đài đó.</p>
+        <p class="parse-status" role="status" aria-live="polite"></p>
+      </div>
+      <div class="bet-header" aria-hidden="true">
+        <span>Loại cược</span>
+        <span>Đài</span>
+        <span>Số</span>
+        <span>Tiền cược</span>
+        <span></span>
+      </div>
+      <div class="bet-rows"></div>
+      <button class="add-customer-bet" type="button">+ Thêm dòng cược</button>
+    </article>
+  </template>
+
+  <template id="betTemplate">
+    <div class="bet-row">
+      <select class="bet-type" aria-label="Loại cược">
+        <option value="bao2">Bao 2 số</option>
+        <option value="3">Bao 3 số</option>
+        <option value="4">Bốn số</option>
+        <option value="head">Đầu</option>
+        <option value="tail">Đuôi</option>
+        <option value="headtail">Đầu đuôi</option>
+        <option value="straight">Đá thẳng</option>
+        <option value="xien3">Xiên 3</option>
+        <option value="xien4">Xiên 4</option>
+      </select>
+      <select class="bet-board" aria-label="Đài xổ số"></select>
+      <input class="bet-number" type="text" inputmode="decimal" maxlength="32" placeholder="Số/tổ hợp" aria-label="Con số hoặc tổ hợp">
+      <input class="bet-stake" type="text" inputmode="numeric" placeholder="Tiền" aria-label="Tiền cược">
+      <button class="remove-button" type="button" aria-label="Xóa dòng cược">×</button>
+    </div>
+  </template>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
