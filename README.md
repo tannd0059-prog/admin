@@ -115,13 +115,13 @@ các số xuất hiện ở nhiều đài trong cùng kỳ, còn ghi tên đài 
 Mỗi khách có thể cài riêng hai hệ số (**Cò** và **Trúng**) cho từng loại cược.
 Hệ số tự lưu trong database theo tên khách hàng và được dùng lại khi thêm lại
 cùng tên, kể cả sau khi xóa thẻ khách khỏi màn nhập cược.
-Cò = tổng tiền cược × hệ số Cò; tiền trúng = tổng tiền cược sau hệ số loại cược ×
-hệ số Trúng × số lần/tổ hợp trúng. Hệ số Trúng mới mặc định là 1; các hệ số đã
-lưu được giữ nguyên và áp dụng cho tất cả loại cược.
+Cò = tổng tiền cược × hệ số Cò; tiền trúng = tiền khách nhập × hệ số Trúng ×
+số lần/tổ hợp trúng. Hệ số Trúng mới mặc định là 1; các hệ số đã lưu được giữ
+nguyên và áp dụng cho tất cả loại cược.
 Với **Bao 2 số** tại một đài Miền Trung/Nam, số tiền nhập được hiểu
 là tiền mỗi lô: tổng tiền cược = tiền nhập × 18 lô. **Bao 3 số** ở một đài
 Trung/Nam tính tiền cược = tiền nhập × 17 lô. Hệ số Cò áp dụng trên tổng tiền
-cược; Trúng áp dụng trên tổng tiền cược sau hệ số loại cược. Có thể thêm hậu tố `2đ`/`2d`,
+cược; Trúng áp dụng trên số tiền khách nhập. Có thể thêm hậu tố `2đ`/`2d`,
 `3đ`/`3d` hoặc
 `4đ`/`4d` ngay sau từng khoản cược để nhân số tiền cược lần lượt 2, 3 hoặc 4;
 ví dụ `245b10n4d` tính thành 40.000đ tiền mỗi lô trước hệ số số lô của đài.
@@ -130,7 +130,7 @@ Cò/Trúng riêng. Một đài tính tiền cược ×1; nếu chọn “Tất c
 nhân với số đài có kết quả trong kỳ. Khi ghi tên từng đài trong tin nhắn, mỗi
 dòng tính một đài và được cộng lại. **Đá 2–5 số** tạo lần lượt 1, 3, 6 hoặc
 10 cặp số; tiền cược tổng nhân với số cặp và nhân 36 cho mỗi đài miền Trung/Nam.
-Cò áp dụng trên tổng tiền cược; Trúng áp dụng trên tổng tiền cược sau hệ số loại cược.
+Cò áp dụng trên tổng tiền cược; Trúng áp dụng trên số tiền khách nhập.
 **Đầu đuôi** chỉ dò G8 (G7 ở
 Miền Bắc, là vị trí đầu) và hai số cuối giải Đặc biệt (vị trí đuôi); tiền cược
 đầu đuôi được nhân 2. **Bao 2 số** và **Bao 3 số** dò đuôi tương ứng ở tất cả
