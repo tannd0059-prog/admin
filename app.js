@@ -7,8 +7,10 @@
   let stateLoaded = false;
   let saveTimer;
   let resultsRefreshInFlight = false;
+  const historyDrawCache = new Map();
+  let historyLoadDate = "";
 
-  const RATE_TYPES = ["2", "bao2", "3", "4", "head", "tail", "headtail", "straight", "xien3", "xien4"];
+  const RATE_TYPES = ["2", "bao2", "3", "xiu3", "4", "head", "tail", "headtail", "straight", "xien3", "xien4"];
 
   function localDateISO() {
     const date = new Date();
@@ -361,9 +363,11 @@
     }
     const length = betType === "bao2" || betType === "2" || betType === "headtail"
       ? 2
-      : betType === "head" || betType === "tail"
-        ? 1
-        : Number(betType);
+      : betType === "xiu3"
+        ? 3
+        : betType === "head" || betType === "tail"
+          ? 1
+          : Number(betType);
     const digits = value.replace(/\D/g, "").slice(-length);
     return digits ? [digits.padStart(length, "0")] : [];
   }
@@ -392,6 +396,9 @@
             const edgePrize = draw.region === "north" ? "G7" : "G8";
             return (item.prize === "DB" || item.prize === edgePrize) && item.number.endsWith(number);
           }
+          if (betType === "xiu3") {
+            return (item.prize === "DB" || item.prize === "G7") && item.number.endsWith(number);
+          }
           if (betType === "head") return item.number.slice(-2, -1) === number;
           if (betType === "tail") return item.number.slice(-1) === number;
           return item.number.endsWith(number);
@@ -413,6 +420,24 @@
     const sameBoardCombinations = [...boardIds].reduce((total, boardId) =>
       total + hitsByNumber.reduce((product, hits) => product * (hits.get(boardId) || 0), 1), 0);
     return Math.max(0, totalCombinations - sameBoardCombinations);
+  }
+
+  function betStakeAmount(betType, board, stake, drawsForDate) {
+    if (betType === "headtail") return stake * 2;
+    if (betType === "xiu3") return stake * (board === "all" ? drawsForDate.length || 1 : 1);
+    const multiplier = betType === "bao2" ? 18 : betType === "3" ? 17 : 1;
+    if (multiplier === 1) return stake;
+    if (board !== "all") {
+      const region = board.split("|", 1)[0];
+      return region === "central" || region === "south" ? stake * multiplier : stake;
+    }
+
+    const draws = drawsForDate.filter((draw) =>
+      draw.region === "central" || draw.region === "south"
+    );
+    const northDraws = drawsForDate.filter((draw) => draw.region === "north");
+    const drawMultiplier = draws.length * multiplier + northDraws.length;
+    return stake * (drawMultiplier || multiplier);
   }
 
   function calculate() {
@@ -452,7 +477,8 @@
         const betType = row.querySelector(".bet-type").value;
         const numbers = betNumbers(betType, row.querySelector(".bet-number").value);
         const board = row.querySelector(".bet-board").value;
-        const stake = parseNumber(row.querySelector(".bet-stake").value);
+        const enteredStake = parseNumber(row.querySelector(".bet-stake").value);
+        const stake = betStakeAmount(betType, board, enteredStake, selectedDraws);
         const rate = rates[betType] || {};
         const coValue = rate.co || "";
         const winValue = rate.win || "";
@@ -534,6 +560,141 @@
     document.getElementById("todayNet").textContent = formatCurrency(todayCo - todayWinning);
     document.getElementById("todayRateWarning").hidden = !todayMissingRate;
     renderTodayCustomers(dailyCustomers);
+    updateHistoryDates();
+  }
+
+  function updateHistoryDates() {
+    const select = document.getElementById("historyDate");
+    const selected = select.value;
+    const dates = [...new Set([...document.querySelectorAll(".bet-row")]
+      .filter((row) => row.querySelector(".bet-number").value.trim()
+        && parseNumber(row.querySelector(".bet-stake").value))
+      .map((row) => row.dataset.enteredDate || localDateISO()))]
+      .sort((left, right) => right.localeCompare(left));
+    select.replaceChildren();
+    dates.forEach((date) => select.add(new Option(date, date)));
+    select.disabled = dates.length === 0;
+    if (!dates.length) {
+      select.add(new Option("Chưa có dữ liệu cược", ""));
+      historyLoadDate = "";
+      renderHistoryTotals([], false, false);
+      return;
+    }
+    select.value = dates.includes(selected) ? selected : dates[0];
+    if (historyDrawCache.has(select.value)) {
+      renderHistoryTotals(historyDrawCache.get(select.value), true, true);
+    } else if (historyLoadDate !== select.value) {
+      loadHistoryDate(select.value);
+    }
+  }
+
+  async function loadHistoryDate(date) {
+    if (!date || historyLoadDate === date) return;
+    historyLoadDate = date;
+    const status = document.getElementById("historyResultStatus");
+    status.textContent = `Đang tải kết quả ngày ${date}…`;
+    try {
+      if (!historyDrawCache.has(date)) {
+        const data = await requestJSON(`/api/results?date=${encodeURIComponent(date)}`);
+        historyDrawCache.set(date, data.draws);
+      }
+      if (document.getElementById("historyDate").value === date) {
+        renderHistoryTotals(historyDrawCache.get(date), true, true);
+      }
+    } catch (error) {
+      if (document.getElementById("historyDate").value === date) {
+        historyLoadDate = "";
+        status.textContent = `Không tải được lịch sử kết quả: ${error.message}`;
+      }
+    }
+  }
+
+  function renderHistoryTotals(historyDraws, hasResults, resultsLoaded) {
+    const body = document.getElementById("historyCustomers");
+    body.replaceChildren();
+    const date = document.getElementById("historyDate").value;
+    const customers = [];
+    let totalStake = 0;
+    let totalCo = 0;
+    let totalWinning = 0;
+    let missingRate = false;
+
+    document.querySelectorAll(".customer-card").forEach((customer, index) => {
+      const totals = { name: customer.querySelector(".customer-name").value.trim() || `Khách hàng ${index + 1}`, stake: 0, co: 0, winning: 0 };
+      const rates = Object.fromEntries(RATE_TYPES.map((type) => [
+        type,
+        Object.fromEntries([...customer.querySelectorAll(`.customer-rate-input[data-rate-type="${type}"]`)].map((input) => [
+          input.dataset.rateKind,
+          input.value.trim()
+        ]))
+      ]));
+      customer.querySelectorAll(".bet-row").forEach((row) => {
+        if ((row.dataset.enteredDate || localDateISO()) !== date) return;
+        const betType = row.querySelector(".bet-type").value;
+        const numbers = betNumbers(betType, row.querySelector(".bet-number").value);
+        const enteredStake = parseNumber(row.querySelector(".bet-stake").value);
+        const board = row.querySelector(".bet-board").value;
+        const stake = betStakeAmount(betType, board, enteredStake, historyDraws);
+        if (!numbers.length || !stake) return;
+        const rate = rates[betType] || {};
+        totals.stake += stake;
+        if (rate.co && Number.isFinite(Number(rate.co))) totals.co += stake * Number(rate.co);
+        else missingRate = true;
+        if (rate.win && Number.isFinite(Number(rate.win))) {
+          if (hasResults) {
+            const matches = countBetMatches(
+              historyDraws,
+              betType,
+              numbers,
+              board,
+              document.getElementById("onlySpecial").checked || betType === "2"
+            );
+            totals.winning += stake * Number(rate.win) * matches;
+          }
+        } else {
+          missingRate = true;
+        }
+      });
+      if (totals.stake) customers.push(totals);
+      totalStake += totals.stake;
+      totalCo += totals.co;
+      totalWinning += totals.winning;
+    });
+
+    document.getElementById("historyStake").textContent = formatCurrency(totalStake);
+    document.getElementById("historyCo").textContent = formatCurrency(totalCo);
+    document.getElementById("historyWinning").textContent = formatCurrency(totalWinning);
+    document.getElementById("historyNet").textContent = formatCurrency(totalCo - totalWinning);
+    document.getElementById("historyRateWarning").hidden = !missingRate;
+    const status = document.getElementById("historyResultStatus");
+    if (resultsLoaded && !hasResults) {
+      status.textContent = `Chưa có kết quả xổ số được lưu cho ngày ${date}; tiền trúng chưa thể đối chiếu.`;
+    } else if (hasResults) {
+      status.textContent = `Đã đối chiếu ${historyDraws.length} đài theo kết quả ngày ${date}.`;
+    }
+    if (!customers.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 5;
+      cell.className = "table-empty";
+      cell.textContent = "Ngày này chưa có cược.";
+      row.appendChild(cell);
+      body.appendChild(row);
+      return;
+    }
+    customers.forEach((customer) => {
+      const row = document.createElement("tr");
+      const name = document.createElement("th");
+      name.scope = "row";
+      name.textContent = customer.name;
+      row.appendChild(name);
+      [customer.stake, customer.co, customer.winning, customer.co - customer.winning].forEach((amount) => {
+        const cell = document.createElement("td");
+        cell.textContent = formatCurrency(amount);
+        row.appendChild(cell);
+      });
+      body.appendChild(row);
+    });
   }
 
   function renderTodayCustomers(customers) {
@@ -565,6 +726,64 @@
     });
   }
 
+  async function loadAdminUsers() {
+    const data = await requestJSON("/api/users");
+    adminUsers = data.users;
+    renderAdminUsers();
+  }
+
+  function renderAdminUsers() {
+    const body = document.getElementById("adminUsersList");
+    const staffSelect = document.getElementById("resetStaffUser");
+    body.replaceChildren();
+    staffSelect.replaceChildren();
+    const staff = adminUsers.filter((user) => user.role === "staff");
+    staff.forEach((user) => staffSelect.add(new Option(user.username, String(user.id))));
+    document.getElementById("resetStaffPasswordForm").hidden = !staff.length;
+    if (!adminUsers.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 4;
+      cell.className = "table-empty";
+      cell.textContent = "Chưa có tài khoản.";
+      row.appendChild(cell);
+      body.appendChild(row);
+      return;
+    }
+
+    adminUsers.forEach((user) => {
+      const row = document.createElement("tr");
+      const username = document.createElement("th");
+      username.scope = "row";
+      username.textContent = user.username;
+      const role = document.createElement("td");
+      role.textContent = user.role === "admin" ? "Admin" : "Nhân viên";
+      const status = document.createElement("td");
+      status.textContent = user.isActive ? "Đang hoạt động" : "Đã khóa";
+      const actions = document.createElement("td");
+      if (user.role === "staff") {
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "secondary-button account-action";
+        toggle.textContent = user.isActive ? "Khóa" : "Mở khóa";
+        toggle.addEventListener("click", async () => {
+          try {
+            await requestJSON(`/api/users/${user.id}`, {
+              method: "POST",
+              body: JSON.stringify({ action: "set-active", active: !user.isActive })
+            });
+            await loadAdminUsers();
+          } catch (error) {
+            showToast(`Không cập nhật được tài khoản: ${error.message}`);
+          }
+        });
+        actions.appendChild(toggle);
+      }
+      row.append(username, role, status, actions);
+      body.appendChild(row);
+    });
+  }
+
   async function restoreState() {
     const stored = await requestJSON("/api/state");
     let state = normalizeState(stored.state);
@@ -586,7 +805,7 @@
     document.getElementById("themeIcon").textContent = state.dark ? "☀" : "☾";
     stateLoaded = true;
 
-    if (!stored.saved || stored.state.version !== 6) {
+    if (!stored.saved || stored.state.version !== 7) {
       await requestJSON("/api/state", {
         method: "POST",
         body: JSON.stringify(currentState())
@@ -625,7 +844,177 @@
     }
   }
 
+  let authMode = "";
+  let installPrompt;
+  let appStarted = false;
+  let currentUser = null;
+  let adminUsers = [];
+
+  function showAuthGate(mode, remote) {
+    authMode = mode;
+    const setup = mode === "setup";
+    document.getElementById("appShell").hidden = true;
+    document.getElementById("authGate").hidden = false;
+    document.getElementById("authTitle").textContent = setup
+      ? remote ? "Thiết lập trên máy tính" : "Tạo mật khẩu truy cập"
+      : "Đăng nhập";
+    document.getElementById("authDescription").textContent = setup
+      ? remote
+        ? "Hãy mở ứng dụng trên máy tính đang chạy để tạo tài khoản Admin trước khi kết nối điện thoại."
+        : "Tạo tài khoản Admin đầu tiên. Tài khoản này có toàn quyền quản lý sổ và người dùng."
+      : "Nhập tài khoản để truy cập dữ liệu trên máy tính.";
+    document.getElementById("authUsernameLabel").hidden = setup && remote;
+    document.getElementById("authUsername").value = setup ? "admin" : "";
+    document.getElementById("authUsername").readOnly = setup;
+    document.getElementById("authUsername").autocomplete = setup ? "username" : "username";
+    document.getElementById("authPasswordLabel").hidden = setup && remote;
+    document.getElementById("authConfirmLabel").hidden = !setup || remote;
+    document.getElementById("authConfirm").required = setup && !remote;
+    document.getElementById("authPassword").autocomplete = setup ? "new-password" : "current-password";
+    document.getElementById("authUsername").required = !remote || !setup;
+    document.getElementById("authSubmit").hidden = setup && remote;
+    document.getElementById("authSubmit").textContent = setup ? "Lưu mật khẩu" : "Đăng nhập";
+    document.getElementById("authError").hidden = true;
+  }
+
+  async function startApplication(user) {
+    if (appStarted) return;
+    appStarted = true;
+    currentUser = user;
+    document.getElementById("authGate").hidden = true;
+    document.getElementById("appShell").hidden = false;
+    document.getElementById("logoutButton").hidden = false;
+    document.getElementById("adminUsersPanel").hidden = user?.role !== "admin";
+    document.getElementById("installApp").hidden = !installPrompt && !/iphone|ipad|ipod/i.test(navigator.userAgent);
+    try {
+      await loadResults();
+      await restoreState();
+      renderBoardOptions();
+      renderResults();
+      calculate();
+      if (user?.role === "admin") await loadAdminUsers();
+    } catch (error) {
+      appStarted = false;
+      setStatus(`Không kết nối được backend/database: ${error.message}`, false);
+      document.getElementById("resultsList").innerHTML =
+        '<p class="empty-state">Hãy chạy ứng dụng bằng lệnh <code>python server.py</code>.</p>';
+      showToast("Không tải được dữ liệu từ database");
+    }
+  }
+
+  async function initializeAccess() {
+    try {
+      const auth = await requestJSON("/api/auth/status");
+      if (auth.setupRequired) showAuthGate("setup", auth.remote);
+      else if (auth.requiresLogin) showAuthGate("login", auth.remote);
+      else await startApplication(auth.user);
+    } catch (error) {
+      showAuthGate("login", false);
+      document.getElementById("authTitle").textContent = "Không kết nối được";
+      document.getElementById("authDescription").textContent =
+        `Không kết nối được máy tính: ${error.message}`;
+      document.getElementById("authSubmit").hidden = true;
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", async () => {
+    if ("serviceWorker" in navigator && window.isSecureContext) {
+      navigator.serviceWorker.register("/sw.js").catch((error) => {
+        showToast(`Không đăng ký được PWA: ${error.message}`);
+      });
+    }
+    window.addEventListener("beforeinstallprompt", (event) => {
+      event.preventDefault();
+      installPrompt = event;
+      document.getElementById("installApp").hidden = false;
+    });
+    document.getElementById("installApp").addEventListener("click", async () => {
+      if (!installPrompt) {
+        showToast("Trên iPhone: mở Chia sẻ rồi chọn Thêm vào màn hình chính.");
+        return;
+      }
+      installPrompt.prompt();
+      await installPrompt.userChoice;
+      installPrompt = null;
+      document.getElementById("installApp").hidden = true;
+    });
+    document.getElementById("authForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const password = document.getElementById("authPassword").value;
+      const errorElement = document.getElementById("authError");
+      errorElement.hidden = true;
+      try {
+        if (authMode === "setup") {
+          if (password !== document.getElementById("authConfirm").value) {
+            throw new Error("Hai mật khẩu chưa khớp.");
+          }
+          const result = await requestJSON("/api/auth/setup", {
+            method: "POST",
+            body: JSON.stringify({ password })
+          });
+          document.getElementById("authForm").reset();
+          await startApplication(result.user);
+        } else {
+          const result = await requestJSON("/api/auth/login", {
+            method: "POST",
+            body: JSON.stringify({
+              username: document.getElementById("authUsername").value.trim(),
+              password
+            })
+          });
+          document.getElementById("authForm").reset();
+          await startApplication(result.user);
+        }
+      } catch (error) {
+        errorElement.textContent = error.message;
+        errorElement.hidden = false;
+      }
+    });
+    document.getElementById("createStaffForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      try {
+        await requestJSON("/api/users", {
+          method: "POST",
+          body: JSON.stringify({
+            username: document.getElementById("newStaffUsername").value.trim(),
+            password: document.getElementById("newStaffPassword").value
+          })
+        });
+        event.currentTarget.reset();
+        await loadAdminUsers();
+        showToast("Đã tạo tài khoản nhân viên.");
+      } catch (error) {
+        showToast(`Không tạo được tài khoản: ${error.message}`);
+      }
+    });
+    document.getElementById("resetStaffPasswordForm").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const userId = document.getElementById("resetStaffUser").value;
+      try {
+        await requestJSON(`/api/users/${userId}`, {
+          method: "POST",
+          body: JSON.stringify({
+            action: "reset-password",
+            password: document.getElementById("staffResetPassword").value
+          })
+        });
+        event.currentTarget.reset();
+        await loadAdminUsers();
+        showToast("Đã đặt lại mật khẩu và đăng xuất tài khoản nhân viên.");
+      } catch (error) {
+        showToast(`Không đặt lại được mật khẩu: ${error.message}`);
+      }
+    });
+    document.getElementById("logoutButton").addEventListener("click", async () => {
+      try {
+        await requestJSON("/api/auth/logout", { method: "POST", body: "{}" });
+        appStarted = false;
+        currentUser = null;
+        showAuthGate("login", !window.location.hostname.match(/^(localhost|127(?:\.\d{1,3}){3})$/));
+      } catch (error) {
+        showToast(`Không đăng xuất được: ${error.message}`);
+      }
+    });
     window.setInterval(refreshResultsIfVisible, 5 * 60 * 1000);
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") refreshResultsIfVisible();
@@ -659,6 +1048,9 @@
       renderResults();
       calculate();
     });
+    document.getElementById("historyDate").addEventListener("change", (event) => {
+      loadHistoryDate(event.target.value);
+    });
     document.getElementById("regionFilter").addEventListener("change", renderResults);
     document.getElementById("onlySpecial").addEventListener("change", () => {
       calculate();
@@ -671,17 +1063,6 @@
       scheduleSave();
     });
 
-    try {
-      await loadResults();
-      await restoreState();
-      renderBoardOptions();
-      renderResults();
-      calculate();
-    } catch (error) {
-      setStatus(`Không kết nối được backend/database: ${error.message}`, false);
-      document.getElementById("resultsList").innerHTML =
-        '<p class="empty-state">Hãy chạy ứng dụng bằng lệnh <code>python server.py</code>.</p>';
-      showToast("Không tải được dữ liệu từ database");
-    }
+    initializeAccess();
   });
 })();

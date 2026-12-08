@@ -3,22 +3,50 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#5b5ce2">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Sổ xổ số">
   <title>Sổ tính xổ số</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <main class="app-shell">
+  <main id="authGate" class="auth-gate">
+    <form id="authForm" class="auth-card">
+      <div class="auth-brand">₫</div>
+      <p class="eyebrow">Sổ tính xổ số</p>
+      <h1 id="authTitle">Đang kiểm tra truy cập…</h1>
+      <p id="authDescription" class="auth-description">Đang kết nối với dữ liệu trên máy tính.</p>
+      <label id="authUsernameLabel">Tên đăng nhập
+        <input id="authUsername" type="text" minlength="3" maxlength="32" autocomplete="username" required>
+      </label>
+      <label id="authPasswordLabel">Mật khẩu
+        <input id="authPassword" type="password" minlength="12" autocomplete="current-password" required>
+      </label>
+      <label id="authConfirmLabel" hidden>Nhập lại mật khẩu
+        <input id="authConfirm" type="password" minlength="12" autocomplete="new-password">
+      </label>
+      <p id="authError" class="auth-error" role="alert" hidden></p>
+      <button id="authSubmit" class="primary-button auth-submit" type="submit">Đang tải…</button>
+    </form>
+  </main>
+  <main id="appShell" class="app-shell" hidden>
     <header class="topbar">
       <div>
         <p class="eyebrow">Quản lý vé số</p>
         <h1>Sổ tính xổ số</h1>
       </div>
-      <button class="icon-button" id="themeToggle" type="button" aria-label="Đổi giao diện">
-        <span id="themeIcon">☾</span>
-      </button>
+      <div class="topbar-actions">
+        <button class="secondary-button install-button" id="installApp" type="button" hidden>＋ Cài ứng dụng</button>
+        <button class="icon-button" id="logoutButton" type="button" aria-label="Đăng xuất" hidden>⇥</button>
+        <button class="icon-button" id="themeToggle" type="button" aria-label="Đổi giao diện"><span id="themeIcon">☾</span></button>
+      </div>
     </header>
 
     <nav class="section-nav" aria-label="Danh mục">
@@ -165,6 +193,39 @@
     </section>
 
     <section id="customersView" class="view-section" hidden>
+    <section id="adminUsersPanel" class="panel" hidden>
+      <div class="panel-heading">
+        <div>
+          <span class="step">A</span>
+          <h2>Quản lý tài khoản</h2>
+        </div>
+      </div>
+      <p class="overview-note">Admin có toàn quyền. Nhân viên được nhập cược và chỉnh hệ số, xem lịch sử/kết quả; không được quản lý tài khoản.</p>
+      <form id="createStaffForm" class="account-form">
+        <label>Tên đăng nhập
+          <input id="newStaffUsername" type="text" minlength="3" maxlength="32" autocomplete="off" placeholder="Ví dụ: nhanvien01" required>
+        </label>
+        <label>Mật khẩu ban đầu
+          <input id="newStaffPassword" type="password" minlength="12" maxlength="256" autocomplete="new-password" required>
+        </label>
+        <button class="primary-button" type="submit">+ Tạo tài khoản nhân viên</button>
+      </form>
+      <form id="resetStaffPasswordForm" class="account-form">
+        <label>Tài khoản cần đặt lại mật khẩu
+          <select id="resetStaffUser" required></select>
+        </label>
+        <label>Mật khẩu mới
+          <input id="staffResetPassword" type="password" minlength="12" maxlength="256" autocomplete="new-password" required>
+        </label>
+        <button class="secondary-button" type="submit">Đặt lại mật khẩu</button>
+      </form>
+      <div class="table-scroll">
+        <table class="daily-table account-table">
+          <thead><tr><th>Tài khoản</th><th>Vai trò</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+          <tbody id="adminUsersList"></tbody>
+        </table>
+      </div>
+    </section>
     <section class="panel bets-panel">
       <div class="panel-heading">
         <div>
@@ -245,6 +306,7 @@
         <div class="rate-fields">
           <fieldset class="rate-pair"><legend>Bao 2 số</legend><label>Cò<input class="customer-rate-input" data-rate-type="bao2" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò bao 2 số"></label><label>Trúng<input class="customer-rate-input" data-rate-type="bao2" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng bao 2 số"></label></fieldset>
           <fieldset class="rate-pair"><legend>Bao 3 số</legend><label>Cò<input class="customer-rate-input" data-rate-type="3" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò bao 3 số"></label><label>Trúng<input class="customer-rate-input" data-rate-type="3" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng bao 3 số"></label></fieldset>
+          <fieldset class="rate-pair"><legend>Xỉu chủ 3 số</legend><label>Cò<input class="customer-rate-input" data-rate-type="xiu3" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò Xỉu chủ 3 số"></label><label>Trúng<input class="customer-rate-input" data-rate-type="xiu3" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng Xỉu chủ 3 số"></label></fieldset>
           <fieldset class="rate-pair"><legend>Bốn số</legend><label>Cò<input class="customer-rate-input" data-rate-type="4" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò bốn số"></label><label>Trúng<input class="customer-rate-input" data-rate-type="4" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng bốn số"></label></fieldset>
           <fieldset class="rate-pair"><legend>Đầu</legend><label>Cò<input class="customer-rate-input" data-rate-type="head" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò đầu"></label><label>Trúng<input class="customer-rate-input" data-rate-type="head" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng đầu"></label></fieldset>
           <fieldset class="rate-pair"><legend>Đuôi</legend><label>Cò<input class="customer-rate-input" data-rate-type="tail" data-rate-kind="co" type="number" min="0" step="0.01" aria-label="Hệ số cò đuôi"></label><label>Trúng<input class="customer-rate-input" data-rate-type="tail" data-rate-kind="win" type="number" min="0" step="0.01" aria-label="Hệ số trúng đuôi"></label></fieldset>
@@ -261,7 +323,7 @@
         <span class="message-label">Dán tin nhắn cược</span>
         <textarea class="customer-message" rows="2" placeholder="Ví dụ: 23b10n, 30dd10n, 10.01.11dx3n" aria-label="Tin nhắn cược"></textarea>
         <button class="parse-message" type="button">Nhận cược và dò</button>
-        <p class="message-help">Cú pháp: <code>23b10n</code> (bao 2), <code>245b10n</code>/<code>254xc10n</code> (bao 3), <code>dau3b10n</code>, <code>duoi3b10n</code>, <code>30dd10n</code> (đầu đuôi: G8/G7 và 2 số cuối ĐB), <code>Hà Nội:10.11dt10n</code> (đá thẳng), <code>10.01.11dx3n</code> (xiên 3), <code>10.01.11.12dx4n</code> (xiên 4). Số theo sau mã cược là tiền cược đơn vị nghìn; loại xiên được xác định theo số lượng số phía trước <code>dx</code>. Xiên không ghi đài dò các số xuất hiện ở nhiều đài; ghi tên đài để giới hạn tại đài đó.</p>
+        <p class="message-help">Cú pháp: <code>23b10n</code> (bao 2), <code>245b10n</code> (bao 3), <code>245xc10n</code> (Xỉu chủ 3 số; chỉ dò G7 và Đặc biệt, tiền đánh tính theo số đài), <code>dau3b10n</code>, <code>duoi3b10n</code>, <code>30dd10n</code> (đầu đuôi: G8/G7 và 2 số cuối ĐB; tiền cược ×2), <code>Hà Nội:10.11dt10n</code> (đá thẳng), <code>10.01.11dx3n</code> (xiên 3), <code>10.01.11.12dx4n</code> (xiên 4). Số theo sau mã cược là tiền cược đơn vị nghìn; có thể thêm <code>2đ</code>/<code>2d</code>, <code>3đ</code>/<code>3d</code> hoặc <code>4đ</code>/<code>4d</code> sau từng dòng để nhân tiền cược tương ứng 2, 3 hoặc 4 lần. Bao 2 tại đài miền Trung/Nam nhân 18 lô, bao 3 nhân 17 lô; hệ số Cò và Trúng áp dụng trên tổng tiền cược. Xiên không ghi đài dò các số xuất hiện ở nhiều đài; ghi tên đài để giới hạn tại đài đó.</p>
         <p class="parse-status" role="status" aria-live="polite"></p>
       </div>
       <div class="bet-header" aria-hidden="true">
@@ -281,6 +343,7 @@
       <select class="bet-type" aria-label="Loại cược">
         <option value="bao2">Bao 2 số</option>
         <option value="3">Bao 3 số</option>
+        <option value="xiu3">Xỉu chủ 3 số</option>
         <option value="4">Bốn số</option>
         <option value="head">Đầu</option>
         <option value="tail">Đuôi</option>

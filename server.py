@@ -4,9 +4,15 @@
 from __future__ import annotations
 
 import json
+import hashlib
+import hmac
+import ipaddress
+import mimetypes
 import os
 import re
+import secrets
 import sqlite3
+import ssl
 import sys
 import threading
 import time
@@ -21,12 +27,12 @@ from urllib.request import Request, urlopen
 
 
 ROOT = Path(__file__).resolve().parent
-DATA_DIR = ROOT / "data"
+DATA_DIR = Path(os.environ.get("LOTTERY_DATA_DIR", str(ROOT / "data")))
 DATABASE = DATA_DIR / "lottery.sqlite3"
 SOURCE_URL = "https://xskt.com.vn/"
 SOURCE_NAME = "XSKT.com.vn (nguồn tổng hợp độc lập, không phải cơ quan xổ số)"
-STATE_VERSION = 6
-RATE_TYPES = ("2", "bao2", "3", "4", "head", "tail", "headtail", "straight", "xien3", "xien4")
+STATE_VERSION = 7
+RATE_TYPES = ("2", "bao2", "3", "xiu3", "4", "head", "tail", "headtail", "straight", "xien3", "xien4")
 REGIONS = {
     "MB0": ("north", "Miền Bắc"),
     "MN0": ("south", "Miền Nam"),
@@ -57,6 +63,10 @@ DEFAULT_STATE = {
     "dark": False,
 }
 SYNC_LOCK = threading.Lock()
+AUTH_LOCK = threading.Lock()
+AUTH_LOGIN_ATTEMPTS: dict[str, list[float]] = {}
+AUTH_SESSION_SECONDS = 30 * 24 * 60 * 60
+AUTH_ITERATIONS = 600_000
 
 
 def local_today() -> str:
@@ -131,8 +141,31 @@ def initialize_db() -> None:
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY,
+                username TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL CHECK (role IN ('admin', 'staff')),
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS auth_sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                expires_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_auth_sessions_expiry
+                ON auth_sessions (expires_at);
             """
         )
+        legacy_hash = read_metadata(connection, "password_hash")
+        user_count = connection.execute("SELECT COUNT(*) AS count FROM users").fetchone()["count"]
+        if legacy_hash and not user_count:
+            connection.execute(
+                "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
+                ("admin", legacy_hash, "admin", datetime.now().astimezone().isoformat(timespec="seconds")),
+            )
+            connection.execute("DELETE FROM app_metadata WHERE key = 'password_hash'")
 
 
 class ResultPageParser(HTMLParser):
@@ -361,6 +394,141 @@ def read_metadata(connection: sqlite3.Connection, key: str) -> str | None:
     return row["value"] if row else None
 
 
+def get_user_by_username(username: str) -> dict[str, object] | None:
+    with connect_db() as connection:
+        row = connection.execute(
+            "SELECT id, username, password_hash, role, is_active FROM users WHERE username = ?",
+            (username,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def get_user_count() -> int:
+    with connect_db() as connection:
+        return int(connection.execute("SELECT COUNT(*) FROM users").fetchone()[0])
+
+
+def initialize_admin_from_environment() -> None:
+    password = os.environ.get("LOTTERY_INITIAL_ADMIN_PASSWORD")
+    if password is None:
+        return
+    with connect_db() as connection:
+        if connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
+            return
+        if not 12 <= len(password) <= 256:
+            raise RuntimeError("LOTTERY_INITIAL_ADMIN_PASSWORD phải dài từ 12 đến 256 ký tự.")
+        connection.execute(
+            "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
+            ("admin", hash_password(password), "admin", datetime.now().astimezone().isoformat(timespec="seconds")),
+        )
+
+
+def public_user(user: dict[str, object]) -> dict[str, object]:
+    return {
+        "id": user["id"],
+        "username": user["username"],
+        "role": user["role"],
+        "isActive": bool(user["is_active"]),
+    }
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, AUTH_ITERATIONS)
+    return f"pbkdf2_sha256${AUTH_ITERATIONS}${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, encoded_hash: str) -> bool:
+    try:
+        algorithm, iterations, salt_hex, digest_hex = encoded_hash.split("$")
+        if algorithm != "pbkdf2_sha256":
+            return False
+        actual = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), int(iterations)
+        )
+        return hmac.compare_digest(actual.hex(), digest_hex)
+    except (ValueError, TypeError):
+        return False
+
+
+def request_is_loopback(handler: BaseHTTPRequestHandler) -> bool:
+    try:
+        return ipaddress.ip_address(handler.client_address[0]).is_loopback
+    except ValueError:
+        return False
+
+
+def request_session(handler: BaseHTTPRequestHandler) -> str | None:
+    cookie_header = handler.headers.get("Cookie", "")
+    for cookie in cookie_header.split(";"):
+        name, separator, value = cookie.strip().partition("=")
+        if separator and name == "lottery_session":
+            return value
+    return None
+
+
+def request_is_secure(handler: BaseHTTPRequestHandler) -> bool:
+    if isinstance(handler.connection, ssl.SSLSocket):
+        return True
+    forwarded_protocol = handler.headers.get("X-Forwarded-Proto", "").split(",")[-1].strip()
+    return forwarded_protocol.casefold() == "https"
+
+
+def request_user(handler: BaseHTTPRequestHandler) -> dict[str, object] | None:
+    session = request_session(handler)
+    if not session:
+        return None
+    now = time.time()
+    session_hash = hashlib.sha256(session.encode("utf-8")).hexdigest()
+    with connect_db() as connection:
+        row = connection.execute(
+            """SELECT u.id, u.username, u.role, u.is_active, s.expires_at
+               FROM auth_sessions s JOIN users u ON u.id = s.user_id
+               WHERE s.token_hash = ?""",
+            (session_hash,),
+        ).fetchone()
+        if row is None:
+            return None
+        if row["expires_at"] <= now or not row["is_active"]:
+            connection.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (session_hash,))
+            return None
+        return dict(row)
+
+
+def issue_session(handler: BaseHTTPRequestHandler, user_id: int) -> None:
+    token = secrets.token_urlsafe(32)
+    session_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    expires_at = time.time() + AUTH_SESSION_SECONDS
+    with connect_db() as connection:
+        connection.execute("DELETE FROM auth_sessions WHERE expires_at <= ?", (time.time(),))
+        connection.execute(
+            "INSERT INTO auth_sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+            (session_hash, user_id, expires_at),
+        )
+    secure = request_is_secure(handler)
+    cookie = f"lottery_session={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={AUTH_SESSION_SECONDS}"
+    if secure:
+        cookie += "; Secure"
+    handler.send_header("Set-Cookie", cookie)
+
+
+def revoke_user_sessions(connection: sqlite3.Connection, user_id: int) -> None:
+    connection.execute("DELETE FROM auth_sessions WHERE user_id = ?", (user_id,))
+
+
+def clear_session(handler: BaseHTTPRequestHandler) -> None:
+    token = request_session(handler)
+    if token:
+        session_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with connect_db() as connection:
+            connection.execute("DELETE FROM auth_sessions WHERE token_hash = ?", (session_hash,))
+    secure = request_is_secure(handler)
+    cookie = "lottery_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"
+    if secure:
+        cookie += "; Secure"
+    handler.send_header("Set-Cookie", cookie)
+
+
 def get_results(requested_date: str | None) -> dict[str, object]:
     with connect_db() as connection:
         date_rows = connection.execute(
@@ -581,15 +749,18 @@ def parse_bet_message(
 
     pattern = re.compile(
         r"""
-        (?P<bao>(?P<bao_number>\d{2,3})\s*(?P<bao_kind>b|xc)\s*(?P<bao_amount>\d+)n)
-        |(?P<headtail>(?P<headtail_number>\d{2})\s*
-            (?P<headtail_kind>dd|đầu\s*đuôi|dau\s*duoi)\s*
-            (?P<headtail_amount>\d+)n)
-        |(?P<edge>(?P<edge_kind>đầu|dau|head|đuôi|duoi|tail|d|t)\s*
-            (?P<edge_number>\d)\s*b?\s*(?P<edge_amount>\d+)n)
-        |(?P<combo>(?P<combo_numbers>\d{2}(?:\.\d{2}){1,3})\s*
-            (?P<combo_kind>dt|đá\s*thẳng|da\s*thang|dx)\s*
-            (?P<combo_amount>\d+)n)
+        (?:
+            (?P<bao>(?P<bao_number>\d{2,3})\s*(?P<bao_kind>b|xc)\s*(?P<bao_amount>\d+)n)
+            |(?P<headtail>(?P<headtail_number>\d{2})\s*
+                (?P<headtail_kind>dd|đầu\s*đuôi|dau\s*duoi)\s*
+                (?P<headtail_amount>\d+)n)
+            |(?P<edge>(?P<edge_kind>đầu|dau|head|đuôi|duoi|tail|d|t)\s*
+                (?P<edge_number>\d)\s*b?\s*(?P<edge_amount>\d+)n)
+            |(?P<combo>(?P<combo_numbers>\d{2}(?:\.\d{2}){1,3})\s*
+                (?P<combo_kind>dt|đá\s*thẳng|da\s*thang|dx)\s*
+                (?P<combo_amount>\d+)n)
+        )
+        \s*(?P<stake_multiplier>[234][dđ])?
         """,
         re.IGNORECASE | re.VERBOSE,
     )
@@ -613,8 +784,8 @@ def parse_bet_message(
             amount_text = match.group("bao_amount")
             if match.group("bao_kind").lower() == "xc":
                 if len(number) != 3:
-                    raise ValueError("Cú pháp xc dùng cho bao 3 số.")
-                bet_type = "3"
+                    raise ValueError("Cú pháp xc dùng cho Xỉu chủ 3 số.")
+                bet_type = "xiu3"
         elif match.group("headtail"):
             bet_type = "headtail"
             number = match.group("headtail_number")
@@ -645,11 +816,15 @@ def parse_bet_message(
         amount = int(amount_text)
         if amount > 999_999_999_999:
             raise ValueError("Tiền cược vượt quá giới hạn.")
+        multiplier = int(match.group("stake_multiplier")[0]) if match.group("stake_multiplier") else 1
+        stake = amount * multiplier * 1000
+        if stake > 999_999_999_999_999:
+            raise ValueError("Tiền cược sau khi nhân vượt quá giới hạn.")
         bets.append({
             "type": bet_type,
             "board": bet_board,
             "number": number,
-            "stake": str(amount * 1000),
+            "stake": str(stake),
         })
         cursor = match.end()
         if len(bets) > 500:
@@ -674,6 +849,27 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_json_with_session(
+        self,
+        status: int,
+        data: dict[str, object],
+        user_id: int | None = None,
+        clear: bool = False,
+    ) -> None:
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        if clear:
+            clear_session(self)
+        else:
+            if user_id is None:
+                raise ValueError("Thiếu tài khoản cho phiên đăng nhập.")
+            issue_session(self, user_id)
+        self.end_headers()
+        self.wfile.write(body)
+
     def read_json(self) -> object:
         length = int(self.headers.get("Content-Length", "0"))
         if length <= 0 or length > 1_000_000:
@@ -682,6 +878,41 @@ class RequestHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path, _, query = self.path.partition("?")
+        if path == "/api/auth/status":
+            configured = get_user_count() > 0
+            loopback = request_is_loopback(self)
+            user = request_user(self)
+            self.send_json(200, {
+                "configured": configured,
+                "setupRequired": not configured,
+                "requiresLogin": configured and user is None,
+                "remote": not loopback,
+                "user": public_user(user) if user else None,
+            })
+            return
+        user = request_user(self)
+        if path.startswith("/api/") and path != "/api/health" and user is None:
+            self.send_json(401, {"error": "Phiên đăng nhập hết hạn hoặc chưa đăng nhập."})
+            return
+        if path == "/api/users":
+            if not user or user["role"] != "admin":
+                self.send_json(403, {"error": "Chỉ Admin mới được quản lý tài khoản."})
+                return
+            with connect_db() as connection:
+                users = connection.execute(
+                    "SELECT id, username, role, is_active, created_at FROM users ORDER BY id"
+                ).fetchall()
+            self.send_json(200, {"users": [
+                {
+                    "id": row["id"],
+                    "username": row["username"],
+                    "role": row["role"],
+                    "isActive": bool(row["is_active"]),
+                    "createdAt": row["created_at"],
+                }
+                for row in users
+            ]})
+            return
         if path == "/api/results":
             requested_date = None
             for part in query.split("&"):
@@ -717,8 +948,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         content = target.read_bytes()
-        content_type = "text/html" if target.suffix == ".html" else (
-            "text/css" if target.suffix == ".css" else "application/javascript"
+        content_type = (
+            "application/manifest+json"
+            if target.suffix == ".webmanifest"
+            else mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         )
         self.send_response(200)
         self.send_header("Content-Type", f"{content_type}; charset=utf-8")
@@ -727,6 +960,157 @@ class RequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_POST(self) -> None:
+        if self.path == "/api/auth/setup":
+            if not request_is_loopback(self):
+                self.send_json(403, {"error": "Hãy tạo mật khẩu lần đầu trên máy tính đang chạy ứng dụng."})
+                return
+            try:
+                payload = self.read_json()
+                if not isinstance(payload, dict):
+                    raise ValueError("Dữ liệu thiết lập không hợp lệ.")
+                password = payload.get("password")
+                if not isinstance(password, str) or not 12 <= len(password) <= 256:
+                    raise ValueError("Mật khẩu cần dài từ 12 đến 256 ký tự.")
+                with connect_db() as connection:
+                    if connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
+                        self.send_json(409, {"error": "Tài khoản Admin đã được thiết lập."})
+                        return
+                    cursor = connection.execute(
+                        "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
+                        ("admin", hash_password(password), "admin", datetime.now().astimezone().isoformat(timespec="seconds")),
+                    )
+                    admin_id = int(cursor.lastrowid)
+                self.send_json_with_session(
+                    200,
+                    {"ok": True, "user": {"id": admin_id, "username": "admin", "role": "admin", "isActive": True}},
+                    user_id=admin_id,
+                )
+            except (ValueError, json.JSONDecodeError) as error:
+                self.send_json(400, {"error": str(error)})
+            return
+
+        if self.path == "/api/auth/login":
+            try:
+                payload = self.read_json()
+                if (
+                    not isinstance(payload, dict)
+                    or not isinstance(payload.get("username"), str)
+                    or not re.fullmatch(r"[A-Za-z0-9._-]{3,32}", payload["username"])
+                    or not isinstance(payload.get("password"), str)
+                    or len(payload["password"]) > 256
+                ):
+                    raise ValueError("Hãy nhập tên đăng nhập và mật khẩu hợp lệ.")
+                address = self.client_address[0]
+                now = time.time()
+                with AUTH_LOCK:
+                    attempts = [stamp for stamp in AUTH_LOGIN_ATTEMPTS.get(address, []) if now - stamp < 900]
+                    AUTH_LOGIN_ATTEMPTS[address] = attempts
+                    if len(attempts) >= 5:
+                        self.send_json(429, {"error": "Quá nhiều lần thử. Hãy đợi 15 phút rồi thử lại."})
+                        return
+                    AUTH_LOGIN_ATTEMPTS[address].append(now)
+                account = get_user_by_username(payload["username"])
+                if (
+                    account is None
+                    or not account["is_active"]
+                    or not verify_password(payload["password"], str(account["password_hash"]))
+                ):
+                    self.send_json(401, {"error": "Tên đăng nhập hoặc mật khẩu không đúng."})
+                    return
+                with AUTH_LOCK:
+                    AUTH_LOGIN_ATTEMPTS.pop(address, None)
+                self.send_json_with_session(
+                    200,
+                    {"ok": True, "user": public_user(account)},
+                    user_id=int(account["id"]),
+                )
+            except (ValueError, json.JSONDecodeError) as error:
+                self.send_json(400, {"error": str(error)})
+            return
+
+        if self.path == "/api/auth/logout":
+            if request_user(self) is None:
+                self.send_json(401, {"error": "Bạn chưa đăng nhập."})
+                return
+            self.send_json_with_session(200, {"ok": True}, clear=True)
+            return
+
+        user = request_user(self)
+        if self.path.startswith("/api/") and user is None:
+            self.send_json(401, {"error": "Phiên đăng nhập hết hạn hoặc chưa đăng nhập."})
+            return
+
+        if self.path == "/api/users":
+            if not user or user["role"] != "admin":
+                self.send_json(403, {"error": "Chỉ Admin mới được quản lý tài khoản."})
+                return
+            try:
+                payload = self.read_json()
+                if not isinstance(payload, dict):
+                    raise ValueError("Dữ liệu tài khoản không hợp lệ.")
+                username = str(payload.get("username", "")).strip()
+                password = payload.get("password")
+                if not re.fullmatch(r"[A-Za-z0-9._-]{3,32}", username):
+                    raise ValueError("Tên đăng nhập cần dài 3–32 ký tự, chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.")
+                if not isinstance(password, str) or not 12 <= len(password) <= 256:
+                    raise ValueError("Mật khẩu cần dài từ 12 đến 256 ký tự.")
+                with connect_db() as connection:
+                    cursor = connection.execute(
+                        "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, 'staff', ?)",
+                        (username, hash_password(password), datetime.now().astimezone().isoformat(timespec="seconds")),
+                    )
+                self.send_json(201, {
+                    "ok": True,
+                    "user": {"id": cursor.lastrowid, "username": username, "role": "staff", "isActive": True},
+                })
+            except sqlite3.IntegrityError:
+                self.send_json(409, {"error": "Tên đăng nhập đã tồn tại."})
+            except (ValueError, json.JSONDecodeError) as error:
+                self.send_json(400, {"error": str(error)})
+            return
+
+        if self.path.startswith("/api/users/"):
+            if not user or user["role"] != "admin":
+                self.send_json(403, {"error": "Chỉ Admin mới được quản lý tài khoản."})
+                return
+            try:
+                user_id = int(self.path.removeprefix("/api/users/"))
+                payload = self.read_json()
+                if not isinstance(payload, dict):
+                    raise ValueError("Dữ liệu cập nhật tài khoản không hợp lệ.")
+                action = payload.get("action")
+                with connect_db() as connection:
+                    target = connection.execute(
+                        "SELECT id, role FROM users WHERE id = ?", (user_id,)
+                    ).fetchone()
+                    if target is None:
+                        self.send_json(404, {"error": "Không tìm thấy tài khoản."})
+                        return
+                    if target["role"] == "admin":
+                        raise ValueError("Không thể sửa hoặc khóa tài khoản Admin.")
+                    if action == "set-active" and isinstance(payload.get("active"), bool):
+                        connection.execute(
+                            "UPDATE users SET is_active = ? WHERE id = ?",
+                            (int(payload["active"]), user_id),
+                        )
+                        if not payload["active"]:
+                            revoke_user_sessions(connection, user_id)
+                    elif action == "reset-password":
+                        password = payload.get("password")
+                        if not isinstance(password, str) or not 12 <= len(password) <= 256:
+                            raise ValueError("Mật khẩu cần dài từ 12 đến 256 ký tự.")
+                        connection.execute(
+                            "UPDATE users SET password_hash = ? WHERE id = ?",
+                            (hash_password(password), user_id),
+                        )
+                        revoke_user_sessions(connection, user_id)
+                    else:
+                        raise ValueError("Yêu cầu quản lý tài khoản không hợp lệ.")
+                self.send_json(200, {"ok": True})
+            except ValueError as error:
+                self.send_json(400, {"error": str(error)})
+            return
+
         if self.path == "/api/parse-message":
             try:
                 payload = self.read_json()
@@ -773,13 +1157,35 @@ def main() -> None:
     if hasattr(sys.stderr, "reconfigure"):
         sys.stderr.reconfigure(errors="backslashreplace")
     initialize_db()
+    initialize_admin_from_environment()
     threading.Thread(target=background_sync, daemon=True, name="result-sync-startup").start()
     threading.Thread(target=scheduled_sync, daemon=True, name="result-sync-scheduler").start()
-    host = os.environ.get("LOTTERY_HOST", "127.0.0.1")
-    port = int(os.environ.get("LOTTERY_PORT", "4173"))
+    host = os.environ.get("LOTTERY_HOST")
+    if not host:
+        host = "0.0.0.0" if os.environ.get("PORT") else "127.0.0.1"
+    port = int(os.environ.get("PORT", os.environ.get("LOTTERY_PORT", "4173")))
     server = ThreadingHTTPServer((host, port), RequestHandler)
     print(f"Sổ tính xổ số chạy tại http://{host}:{port}", flush=True)
     print(f"Database SQLite: {DATABASE}", flush=True)
+    certificate = os.environ.get("LOTTERY_TLS_CERT")
+    private_key = os.environ.get("LOTTERY_TLS_KEY")
+    if bool(certificate) != bool(private_key):
+        raise RuntimeError("Cần cấu hình đồng thời LOTTERY_TLS_CERT và LOTTERY_TLS_KEY.")
+    if certificate and private_key:
+        if get_user_count() == 0:
+            raise RuntimeError("Hãy tạo tài khoản Admin trên máy tính trước khi bật truy cập qua HTTPS LAN.")
+        lan_port = int(os.environ.get("LOTTERY_LAN_PORT", "4174"))
+        lan_server = ThreadingHTTPServer(("0.0.0.0", lan_port), RequestHandler)
+        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls.minimum_version = ssl.TLSVersion.TLSv1_2
+        tls.load_cert_chain(certificate, private_key)
+        lan_server.socket = tls.wrap_socket(lan_server.socket, server_side=True)
+        threading.Thread(
+            target=lan_server.serve_forever,
+            daemon=True,
+            name="lan-https-server",
+        ).start()
+        print(f"Truy cập LAN qua HTTPS tại cổng {lan_port} (dùng chứng chỉ tin cậy trên điện thoại).", flush=True)
     server.serve_forever()
 
 

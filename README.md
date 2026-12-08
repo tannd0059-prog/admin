@@ -16,6 +16,78 @@ lặp lại mỗi 30 phút trong khoảng 07:00–22:00 khi server đang chạy;
 **Cập nhật** để đồng bộ thủ công. Trang đang mở tự đọc lại kết quả mỗi 5 phút
 và khi quay lại tab. Kết quả được giữ trong database nếu lần cập nhật sau gặp lỗi.
 
+## Triển khai lên Render
+
+Repository có `render.yaml` để tạo Web Service cùng persistent disk 1 GB tại
+`/var/data`; SQLite được lưu ở `/var/data/lottery.sqlite3` nên còn sau khi
+deploy/restart. Cấu hình dùng gói Render trả phí vì filesystem miễn phí không
+bảo đảm lưu dữ liệu lâu dài. Tạo Blueprint từ repository này trên Render và
+nhập secret `LOTTERY_INITIAL_ADMIN_PASSWORD` (ít nhất 12 ký tự) khi được hỏi.
+Ở lần khởi động đầu tiên, ứng dụng tạo Admin với tên đăng nhập `admin` và lưu
+mật khẩu dạng băm. Secret chỉ khởi tạo Admin khi database chưa có tài khoản;
+không commit mật khẩu vào Git.
+
+Sau khi deploy, mở URL HTTPS Render cấp và đăng nhập bằng Admin để quản lý sổ
+và tạo tài khoản Nhân viên. Web Service mở truy cập qua Internet; dùng mật khẩu
+mạnh, không chia sẻ URL/tài khoản không cần thiết, và sao lưu database định kỳ.
+Giữ một instance để tránh nhiều tiến trình SQLite và đồng bộ kết quả đồng thời.
+
+## Cài trên điện thoại và dùng chung dữ liệu
+
+Ứng dụng là PWA, không phải tệp APK. Bố cục được tối ưu cho màn hình điện thoại;
+trên Android dùng Chrome, trên iPhone dùng Safari và chọn **Thêm vào màn hình
+chính**. Để cài PWA và dùng chung SQLite trên máy tính, điện thoại phải cùng
+mạng Wi-Fi, còn máy tính cần bật ứng dụng và có một chứng chỉ HTTPS được điện
+thoại tin cậy. Không mở ứng dụng ra Internet công cộng.
+
+1. Trên máy tính, mở `http://127.0.0.1:4173/` và tạo mật khẩu cho tài khoản
+   Admin đầu tiên (tên đăng nhập `admin`, tối thiểu 12 ký tự). Mật khẩu được
+   lưu dạng băm trong SQLite; trình duyệt điện thoại sẽ yêu cầu đăng nhập bằng
+   tài khoản này.
+2. Tạo chứng chỉ HTTPS nội bộ có IP LAN của máy tính trong SAN bằng một CA
+   nội bộ đáng tin cậy (ví dụ `mkcert`):
+
+   ```powershell
+   mkcert -install
+   $lanIp = (Get-NetIPAddress -AddressFamily IPv4 |
+     Where-Object { $_.IPAddress -notlike '127.*' -and $_.InterfaceAlias -notmatch 'vEthernet|Loopback' } |
+     Select-Object -First 1 -ExpandProperty IPAddress)
+   mkcert -cert-file data\lan-cert.pem -key-file data\lan-key.pem $lanIp localhost 127.0.0.1
+   ```
+
+   Cài và tin cậy CA gốc của `mkcert` trên điện thoại. Tệp CA lấy bằng lệnh
+   `mkcert -CAROOT` (chỉ chuyển `rootCA.pem`, **không** chuyển `rootCA-key.pem`).
+   Sau đó đặt hai biến môi trường trỏ đến chứng chỉ và khóa:
+
+   ```powershell
+   $env:LOTTERY_TLS_CERT = (Resolve-Path data\lan-cert.pem).Path
+   $env:LOTTERY_TLS_KEY = (Resolve-Path data\lan-key.pem).Path
+   python server.py
+   ```
+
+   Khóa riêng đặt trong `data/` (đã bỏ qua khỏi Git). Cổng HTTPS mặc định là
+   `4174`; có thể đổi bằng `LOTTERY_LAN_PORT`.
+3. Khởi động lại ứng dụng, mở `https://<địa-chỉ-máy-tính>:4174/` trên điện
+   thoại, đăng nhập và thêm vào màn hình chính. Nếu Windows Firewall hỏi, chỉ
+   cho phép trên mạng riêng đáng tin cậy.
+
+Chỉ bật cổng HTTPS LAN khi đã thiết lập mật khẩu và cài chứng chỉ đáng tin cậy.
+Mật khẩu, phiên đăng nhập và SQLite chỉ bảo vệ truy cập tới ứng dụng; HTTPS là
+bắt buộc để tránh gửi mật khẩu qua Wi-Fi dưới dạng văn bản thuần.
+
+## Tài khoản và phân quyền
+
+Admin đăng nhập bằng `admin` và mật khẩu đã tạo ở bước đầu. Trong mục **Khách
+hàng**, Admin có thể tạo tài khoản Nhân viên, khóa/mở khóa tài khoản và đặt lại
+mật khẩu. Mật khẩu mới cần ít nhất 12 ký tự. Khóa tài khoản sẽ chấm dứt các
+phiên đăng nhập hiện tại của tài khoản đó. Sau khi đăng nhập, tài khoản được
+duy trì đăng nhập tối đa 30 ngày và phiên vẫn còn sau khi server khởi động lại;
+đặt lại mật khẩu hoặc khóa tài khoản sẽ thu hồi phiên ngay lập tức.
+
+Nhân viên đăng nhập bằng tên đăng nhập và mật khẩu do Admin cấp. Nhân viên có
+thể thêm/sửa khách hàng, nhập/sửa vé và hệ số, xem lịch sử/kết quả; không thể
+quản lý tài khoản. Cả hai vai trò đều cần đăng nhập trên máy tính và điện thoại.
+
 ## Nguồn và phạm vi
 
 Ứng dụng tổng hợp kết quả 3 miền từ [XSKT.com.vn](https://xskt.com.vn/), một
@@ -26,7 +98,7 @@ trước khi dùng kết quả để đối chiếu hoặc thanh toán.
 Database `data/lottery.sqlite3` lưu danh sách khách hàng, nhiều dòng cược, hệ số
 riêng của từng khách, tin nhắn chưa xử lý, cài đặt giao diện và kết quả theo
 từng ngày. Thông tin nhập được tự lưu sau khi thay đổi; có thể dán cú
-pháp `23b10n` (bao 2), `245b10n` hoặc `254xc10n` (bao 3),
+pháp `23b10n` (bao 2), `245b10n` (bao 3), `245xc10n` (Xỉu chủ 3 số),
 `dau3b10n`/`duoi3b10n` (đầu/đuôi), `30dd10n` (đầu đuôi),
 `Hà Nội:10.11dt10n` (đá thẳng),
 `10.01.11dx3n` (xiên 3) và `10.01.11.12dx4n` (xiên 4). Tiền sau mã cược là
@@ -37,14 +109,26 @@ các số xuất hiện ở nhiều đài trong cùng kỳ, còn ghi tên đài 
 Mỗi khách có thể cài riêng hai hệ số (**Cò** và **Trúng**) cho từng loại cược.
 Cò = tiền cược × hệ số cò; tiền trúng = tiền cược × hệ số trúng × số
 lần/tổ hợp trúng. Ví dụ cược 10.000đ với hệ số trúng 75 và một lần trúng trả
-750.000đ. **Bao 2 số** và **bao 3 số** dò đuôi tương ứng ở tất cả giải;
-**Đầu** và **Đuôi** dò chữ số tương ứng của hai số cuối mỗi giải. **Đầu đuôi**
-dò số hai chữ số ở G8 (G7 tại Miền Bắc) và hai số cuối giải Đặc biệt; mỗi kết
-quả khớp tính một lần. Đề 2 số đã được bỏ khỏi cược mới, nhưng vé cũ vẫn được
-giữ và đối chiếu. Tiền cược, hệ số và dữ liệu khách hàng được lưu trong SQLite.
+750.000đ. Với **Bao 2 số** tại một đài Miền Trung/Nam, số tiền nhập được hiểu
+là tiền mỗi lô: tổng tiền cược = tiền nhập × 18 lô. **Bao 3 số** ở một đài
+Trung/Nam tính tiền cược = tiền nhập × 17 lô. Hệ số Cò và Trúng người dùng cài
+sẽ áp dụng trên tổng tiền cược. Có thể thêm hậu tố `2đ`/`2d`, `3đ`/`3d` hoặc
+`4đ`/`4d` ngay sau từng khoản cược để nhân số tiền cược lần lượt 2, 3 hoặc 4;
+ví dụ `245b10n4d` tính thành 40.000đ tiền mỗi lô trước hệ số số lô của đài.
+Cược **Xỉu chủ 3 số** chỉ dò G7 và 3 số cuối giải Đặc biệt, dùng cặp hệ số
+Cò/Trúng riêng. Một đài tính tiền cược ×1; nếu chọn “Tất cả đài” thì nhân với
+số đài có kết quả trong kỳ. Khi ghi tên từng đài trong tin nhắn, mỗi dòng tính
+một đài và được cộng lại. **Đầu đuôi** chỉ dò G8 (G7 ở
+Miền Bắc, là vị trí đầu) và hai số cuối giải Đặc biệt (vị trí đuôi); tiền cược
+đầu đuôi được nhân 2. **Bao 2 số** và **Bao 3 số** dò đuôi tương ứng ở tất cả
+giải; **Đầu** và **Đuôi** dò chữ số tương ứng của hai số cuối mỗi giải.
+Đề 2 số đã được bỏ khỏi cược mới, nhưng vé cũ vẫn được giữ và đối chiếu.
+Tiền cược, hệ số và dữ liệu khách hàng được lưu trong SQLite.
 Chỉ các kỳ kết quả đã được lấy khi ứng dụng đang chạy mới được ghi lại.
 
-Các danh mục **Tổng quan**, **Khách hàng** và **Kết quả các miền** lần lượt hiển
-thị tổng cược, cò, tiền trúng và chênh lệch cò − tiền trúng. Bảng hôm nay dựa
-trên ngày nhập cược trên máy, trong khi tiền trúng được tính theo kỳ kết quả
-đang chọn. Ngày nhập được lưu cùng từng dòng cược trong SQLite.
+Các danh mục **Tổng quan**, **Khách hàng**, **Lịch sử theo ngày** và **Kết quả
+các miền** lần lượt hiển thị tổng cược, thông tin khách hàng, số liệu từng ngày
+nhập cược và kết quả Bắc/Trung/Nam. Tiền trúng của lịch sử được đối chiếu với
+kết quả đã lưu của chính ngày đó; nếu nguồn chưa có kết quả, giao diện sẽ báo
+chưa thể đối chiếu thay vì xem như không trúng. Ngày nhập được lưu cùng từng
+dòng cược trong SQLite.

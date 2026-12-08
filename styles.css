@@ -33,6 +33,52 @@ body.dark {
   --shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
 }
 
+.auth-gate {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 20px;
+  background:
+    radial-gradient(circle at 15% 15%, rgba(91, 92, 226, 0.16), transparent 34%),
+    var(--bg);
+}
+
+.auth-card {
+  display: grid;
+  width: min(100%, 410px);
+  gap: 14px;
+  padding: 30px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.auth-brand {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  border-radius: 17px;
+  background: #ededff;
+  color: var(--primary);
+  font-size: 24px;
+  font-weight: 800;
+}
+
+.auth-card .eyebrow,
+.auth-card h1,
+.auth-card p { margin: 0; }
+.auth-card h1 { font-size: 25px; }
+.auth-description { color: var(--muted); font-size: 13px; line-height: 1.6; }
+.auth-card label { display: grid; gap: 7px; font-size: 12px; font-weight: 700; }
+.auth-card input { height: 48px; padding: 0 13px; }
+.auth-submit { width: 100%; min-height: 48px; margin-top: 3px; }
+.auth-error { color: #c03948; font-size: 12px; }
+.topbar-actions { display: flex; align-items: center; gap: 8px; }
+.install-button { min-height: 42px; }
+[hidden] { display: none !important; }
+
 .app-shell {
   width: min(980px, calc(100% - 32px));
   margin: 0 auto;
@@ -60,6 +106,7 @@ h2 { margin: 0; font-size: 18px; }
 
 .section-nav {
   display: flex;
+  overflow-x: auto;
   gap: 8px;
   margin-bottom: 16px;
   padding: 5px;
@@ -69,6 +116,7 @@ h2 { margin: 0; font-size: 18px; }
 }
 
 .section-tab {
+  flex: 0 0 auto;
   min-height: 40px;
   padding: 0 16px;
   border: 0;
@@ -83,6 +131,23 @@ h2 { margin: 0; font-size: 18px; }
 
 .section-tab.active { background: var(--primary); color: #fff; }
 .view-section[hidden] { display: none; }
+.history-toolbar { display: grid; grid-template-columns: minmax(180px, 250px) 1fr; align-items: end; gap: 16px; }
+.history-toolbar label { display: grid; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 700; }
+.history-toolbar select { min-height: 42px; padding: 0 12px; }
+.history-toolbar .overview-note { margin: 0 0 10px; }
+.account-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 10px;
+  margin: 14px 0;
+}
+.account-form label { display: grid; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 700; }
+.account-form input,
+.account-form select { min-height: 42px; padding: 0 10px; }
+.account-form button { min-height: 42px; }
+.account-table { min-width: 500px; }
+.account-action { min-height: 36px; padding: 0 10px; font-size: 11px; }
 
 .icon-button {
   width: 44px;
@@ -647,17 +712,53 @@ body.dark .remove-button { background: #402933; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 @media (max-width: 700px) {
-  .app-shell { width: min(100% - 20px, 980px); padding-top: 18px; }
-  .summary-grid { grid-template-columns: 1fr; }
-  .section-nav { gap: 3px; }
-  .section-tab { flex: 1; padding: 0 7px; font-size: 11px; }
+  body { font-size: 14px; }
+  .app-shell { width: min(100% - 20px, 980px); padding: 14px 0 calc(92px + env(safe-area-inset-bottom)); }
+  .topbar { margin-bottom: 12px; }
+  .topbar .eyebrow { font-size: 10px; }
+  h1 { font-size: 25px; }
+  .topbar-actions { gap: 6px; }
+  .topbar-actions .icon-button { width: 40px; height: 40px; border-radius: 12px; }
+  .install-button { min-height: 40px; padding: 0 10px; font-size: 11px; }
+  .section-nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 20;
+    justify-content: flex-start;
+    gap: 4px;
+    margin: 0;
+    padding: 8px max(8px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    border: 0;
+    border-top: 1px solid var(--line);
+    border-radius: 16px 16px 0 0;
+    background: var(--panel);
+    box-shadow: 0 -8px 26px rgba(38, 48, 84, 0.12);
+  }
+  .section-tab { min-width: max-content; min-height: 46px; flex: 1 1 0; padding: 0 7px; font-size: 10px; }
+  .panel { padding: 15px; border-radius: 16px; }
+  .panel-heading { gap: 10px; }
+  .panel-heading > div { gap: 8px; }
+  h2 { font-size: 16px; }
   .overview-heading { gap: 8px; }
   .overview-context { max-width: 120px; }
-  .summary-card { min-height: 78px; }
+  .summary-grid,
+  .overview-summary,
+  .financial-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .summary-card { min-height: 82px; gap: 9px; padding: 12px 10px; border-radius: 14px; }
+  .summary-icon { width: 34px; height: 34px; border-radius: 10px; }
+  .summary-card p { font-size: 10px; line-height: 1.35; }
+  .summary-card strong { font-size: clamp(13px, 4vw, 17px); white-space: normal; overflow-wrap: anywhere; }
+  .overview-note { font-size: 11px; line-height: 1.6; }
+  .history-toolbar { grid-template-columns: 1fr; gap: 10px; }
+  .history-toolbar .overview-note { margin: 0; }
+  .account-form { grid-template-columns: 1fr; }
+  .account-form button { width: 100%; }
+  .subheading { margin-top: 16px; }
+  .daily-table { min-width: 580px; }
   .results-list { grid-template-columns: 1fr; }
-  .source-status { align-items: flex-start; }
-  .source-status a { margin-left: 16px; }
-  .customer-card { padding: 12px; }
+  .source-status { align-items: flex-start; flex-wrap: wrap; gap: 8px; }
+  .source-status a { margin-left: 0; }
+  .customer-card { padding: 12px; border-radius: 15px; }
   .customer-name-wrap { min-width: 0; flex-basis: calc(100% - 58px); }
   .customer-totals { flex-basis: 100%; }
   .rate-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -668,6 +769,11 @@ body.dark .remove-button { background: #402933; }
   .parse-message,
   .message-help,
   .parse-status { grid-column: 1; }
+  .customer-message { min-height: 82px; font-size: 14px; }
+  .parse-message,
+  .add-customer-bet,
+  .primary-button,
+  .calculate-button { min-height: 46px; }
   .bet-header { display: none; }
   .bet-row { grid-template-columns: 1fr 1fr 36px; gap: 8px; }
   .bet-row .bet-type { grid-column: 1; grid-row: 1; }
@@ -676,4 +782,5 @@ body.dark .remove-button { background: #402933; }
   .bet-row .bet-stake { grid-column: 2; grid-row: 3; }
   .bet-row .remove-button { grid-column: 3; grid-row: 1; }
   .payout-grid { grid-template-columns: 1fr; }
+  .auth-card { padding: 24px 20px; border-radius: 20px; }
 }

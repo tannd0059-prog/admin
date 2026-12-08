@@ -1,0 +1,21 @@
+{
+  "id": "/",
+  "name": "Sổ tính xổ số",
+  "short_name": "Sổ xổ số",
+  "description": "Quản lý khách hàng, vé cược và kết quả xổ số theo ngày.",
+  "lang": "vi",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f3f5f9",
+  "theme_color": "#5b5ce2",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

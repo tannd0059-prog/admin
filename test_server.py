@@ -1,6 +1,13 @@
+import http.cookiejar
+import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from urllib.error import HTTPError
+from urllib.request import HTTPCookieProcessor, Request, build_opener
+from unittest.mock import patch
 
 import server
 
@@ -60,7 +67,7 @@ class ResultParsingTests(unittest.TestCase):
 
     def test_parse_customer_message_into_bao_and_xien_bets(self):
         bets = server.parse_bet_message(
-            "23b10n, 245b10n, 254xc10n, 10.01.11dx3n, 10.01.11.12dx4n"
+            "23b10n, 245b10n, 254b10n, 254xc10n, 10.01.11dx3n, 10.01.11.12dx4n"
         )
 
         self.assertEqual(
@@ -69,9 +76,36 @@ class ResultParsingTests(unittest.TestCase):
                 {"type": "bao2", "board": "all", "number": "23", "stake": "10000"},
                 {"type": "3", "board": "all", "number": "245", "stake": "10000"},
                 {"type": "3", "board": "all", "number": "254", "stake": "10000"},
+                {"type": "xiu3", "board": "all", "number": "254", "stake": "10000"},
                 {"type": "xien3", "board": "all", "number": "10.01.11", "stake": "3000"},
                 {"type": "xien4", "board": "all", "number": "10.01.11.12", "stake": "4000"},
             ],
+        )
+
+    def test_xiu_chu_message_tracks_each_named_station(self):
+        boards = [
+            {"id": "south|Hồ Chí Minh", "label": "Miền Nam · Hồ Chí Minh"},
+            {"id": "south|Cần Thơ", "label": "Miền Nam · Cần Thơ"},
+        ]
+        bets = server.parse_bet_message(
+            "Hồ Chí Minh:245xc10n, Cần Thơ:245xc10n",
+            boards,
+        )
+
+        self.assertEqual(
+            [(bet["type"], bet["board"], bet["stake"]) for bet in bets],
+            [
+                ("xiu3", "south|Hồ Chí Minh", "10000"),
+                ("xiu3", "south|Cần Thơ", "10000"),
+            ],
+        )
+
+    def test_parse_double_triple_and_quadruple_stake_suffixes(self):
+        bets = server.parse_bet_message("23b10n2đ, 245b10n 3d, 254xc10n4d, 256b10n4đ")
+
+        self.assertEqual(
+            [bet["stake"] for bet in bets],
+            ["20000", "30000", "40000", "40000"],
         )
 
     def test_parse_head_tail_and_named_board_straight_bets(self):
@@ -96,13 +130,131 @@ class ResultParsingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cần ghi tên đài"):
             server.parse_bet_message("10.11dt10n")
 
-    def test_xc_alias_requires_three_digit_bao(self):
-        with self.assertRaisesRegex(ValueError, "xc dùng cho bao 3 số"):
+    def test_xc_alias_requires_three_digit_xiu_chu(self):
+        with self.assertRaisesRegex(ValueError, "xc dùng cho Xỉu chủ 3 số"):
             server.parse_bet_message("23xc10n")
 
     def test_reject_unrecognized_message_text(self):
         with self.assertRaisesRegex(ValueError, "Không nhận diện"):
             server.parse_bet_message("tin nhắn không theo cú pháp")
+
+
+class AuthenticationTests(unittest.TestCase):
+    def test_password_hash_verifies_without_storing_plaintext(self):
+        password = "correct horse battery staple"
+        encoded = server.hash_password(password)
+
+        self.assertNotIn(password, encoded)
+        self.assertTrue(server.verify_password(password, encoded))
+        self.assertFalse(server.verify_password("incorrect password", encoded))
+
+    def test_https_forwarded_by_render_is_detected_as_secure(self):
+        handler = SimpleNamespace(
+            connection=object(),
+            headers={"X-Forwarded-Proto": "https"},
+        )
+
+        self.assertTrue(server.request_is_secure(handler))
+
+    def test_admin_can_create_staff_but_staff_cannot_manage_users(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            data_dir = Path(temp_dir)
+            with patch.object(server, "DATA_DIR", data_dir), patch.object(
+                server, "DATABASE", data_dir / "auth.sqlite3"
+            ):
+                server.initialize_db()
+                http_server = server.ThreadingHTTPServer(("127.0.0.1", 0), server.RequestHandler)
+                thread = threading.Thread(target=http_server.serve_forever)
+                thread.start()
+                base_url = f"http://127.0.0.1:{http_server.server_port}"
+                admin = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
+                staff = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+                def post(opener, path, payload):
+                    request = Request(
+                        f"{base_url}{path}",
+                        data=json.dumps(payload).encode(),
+                        headers={"Content-Type": "application/json"},
+                        method="POST",
+                    )
+                    return json.loads(opener.open(request, timeout=5).read())
+
+                try:
+                    post(admin, "/api/auth/setup", {"password": "admin-password-123"})
+                    created = post(admin, "/api/users", {
+                        "username": "staff01",
+                        "password": "staff-password-123",
+                    })
+                    staff_id = created["user"]["id"]
+                    login = post(staff, "/api/auth/login", {
+                        "username": "staff01",
+                        "password": "staff-password-123",
+                    })
+                    self.assertEqual(login["user"]["role"], "staff")
+                    with self.assertRaises(HTTPError) as response:
+                        staff.open(f"{base_url}/api/users", timeout=5)
+                    self.assertEqual(response.exception.code, 403)
+                    state_response = staff.open(f"{base_url}/api/state", timeout=5)
+                    self.assertEqual(state_response.status, 200)
+                    state_response.read()
+
+                    http_server.shutdown()
+                    http_server.server_close()
+                    thread.join(timeout=5)
+                    http_server = server.ThreadingHTTPServer(
+                        ("127.0.0.1", 0), server.RequestHandler
+                    )
+                    thread = threading.Thread(target=http_server.serve_forever)
+                    thread.start()
+                    base_url = f"http://127.0.0.1:{http_server.server_port}"
+                    state_response = staff.open(f"{base_url}/api/state", timeout=5)
+                    self.assertEqual(state_response.status, 200)
+                    state_response.read()
+
+                    post(admin, f"/api/users/{staff_id}", {
+                        "action": "set-active",
+                        "active": False,
+                    })
+                    with self.assertRaises(HTTPError) as response:
+                        staff.open(f"{base_url}/api/state", timeout=5)
+                    self.assertEqual(response.exception.code, 401)
+                    post(admin, f"/api/users/{staff_id}", {
+                        "action": "set-active",
+                        "active": True,
+                    })
+                    with self.assertRaises(HTTPError) as response:
+                        staff.open(f"{base_url}/api/state", timeout=5)
+                    self.assertEqual(response.exception.code, 401)
+                finally:
+                    http_server.shutdown()
+                    http_server.server_close()
+                    thread.join(timeout=5)
+
+    def test_initial_admin_bootstrap_is_one_time(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            data_dir = Path(temp_dir)
+            with patch.object(server, "DATA_DIR", data_dir), patch.object(
+                server, "DATABASE", data_dir / "auth.sqlite3"
+            ):
+                server.initialize_db()
+                with patch.dict("os.environ", {
+                    "LOTTERY_INITIAL_ADMIN_PASSWORD": "initial-admin-password"
+                }):
+                    server.initialize_admin_from_environment()
+                with patch.dict("os.environ", {
+                    "LOTTERY_INITIAL_ADMIN_PASSWORD": "replacement-admin-password"
+                }):
+                    server.initialize_admin_from_environment()
+
+                admin = server.get_user_by_username("admin")
+                self.assertIsNotNone(admin)
+                self.assertEqual(admin["role"], "admin")
+                self.assertTrue(server.verify_password(
+                    "initial-admin-password", str(admin["password_hash"])
+                ))
+                self.assertFalse(server.verify_password(
+                    "replacement-admin-password", str(admin["password_hash"])
+                ))
 
 
 class DatabaseTests(unittest.TestCase):
@@ -210,6 +362,26 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(customer["rates"]["bao2"], {"co": "1", "win": "70"})
         self.assertEqual(customer["rates"]["xien3"], {"co": "1", "win": "150"})
         self.assertEqual(customer["bets"][0]["number"], "10.01.11")
+
+    def test_validate_state_preserves_xiu_chu_rates_and_bets(self):
+        state = server.validate_state({
+            "customers": [{
+                "name": "Khách A",
+                "rates": {"xiu3": {"co": "0.5", "win": "75"}},
+                "bets": [{
+                    "type": "xiu3",
+                    "board": "south|Hồ Chí Minh",
+                    "number": "245",
+                    "stake": "10000",
+                    "enteredDate": "2026-12-08",
+                }],
+            }],
+        })
+
+        customer = state["customers"][0]
+        self.assertEqual(customer["rates"]["xiu3"], {"co": "0.5", "win": "75"})
+        self.assertEqual(customer["bets"][0]["type"], "xiu3")
+        self.assertEqual(customer["bets"][0]["board"], "south|Hồ Chí Minh")
 
     def test_validate_state_migrates_v4_payout_amounts_to_multiplier_rates(self):
         state = server.validate_state({

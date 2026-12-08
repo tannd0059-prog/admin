@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: so-tinh-xo-so
+    runtime: python
+    plan: starter
+    buildCommand: python -m py_compile server.py
+    startCommand: python server.py
+    envVars:
+      - key: LOTTERY_HOST
+        value: 0.0.0.0
+      - key: LOTTERY_DATA_DIR
+        value: /var/data
+      - key: LOTTERY_INITIAL_ADMIN_PASSWORD
+        sync: false
+    disk:
+      name: lottery-data
+      mountPath: /var/data
+      sizeGB: 1
