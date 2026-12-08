@@ -106,7 +106,8 @@ pháp `23b10n` (bao 2), `245b10n` (bao 3), `245xc10n` (Xỉu chủ 3 số),
 `vt:23b10n` (đài Vũng Tàu), `hcm:245b10n` (Hồ Chí Minh),
 `10.01.11dx3n` (xiên 3) và `10.01.11.12dx4n` (xiên 4). Viết tắt đài lấy
 chữ cái đầu tên các từ, không phân biệt hoa/thường; nếu viết tắt trùng nhau
-thì ghi tên đài đầy đủ. Tiền sau mã cược là
+thì ghi tên đài đầy đủ. Có thể đặt dấu hai chấm hoặc khoảng trắng sau viết
+tắt, ví dụ `bt 61b30n` là cược tại Bến Tre. Tiền sau mã cược là
 đơn vị nghìn đồng; loại xiên được xác định theo số lượng số trước `dx`, không
 phải số tiền sau `dx`. Đá thẳng cần ghi tên đài; xiên không ghi tên đài sẽ dò
 các số xuất hiện ở nhiều đài trong cùng kỳ, còn ghi tên đài thì giới hạn ở đài đó.

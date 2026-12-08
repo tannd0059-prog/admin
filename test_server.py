@@ -121,16 +121,22 @@ class ResultParsingTests(unittest.TestCase):
             {"id": "south|Vũng Tàu", "label": "Miền Nam · Vũng Tàu"},
             {"id": "south|Hồ Chí Minh", "label": "Miền Nam · Hồ Chí Minh"},
             {"id": "central|Thừa Thiên Huế", "label": "Miền Trung · Thừa Thiên Huế"},
+            {"id": "south|Bến Tre", "label": "Miền Nam · Bến Tre"},
         ]
 
         bets = server.parse_bet_message(
-            "vt:23b10n, hcm:245b10n, tth:256b10n",
+            "vt:23b10n, hcm:245b10n, tth:256b10n, bt 61b30n",
             boards,
         )
 
         self.assertEqual(
             [bet["board"] for bet in bets],
-            ["south|Vũng Tàu", "south|Hồ Chí Minh", "central|Thừa Thiên Huế"],
+            [
+                "south|Vũng Tàu",
+                "south|Hồ Chí Minh",
+                "central|Thừa Thiên Huế",
+                "south|Bến Tre",
+            ],
         )
 
     def test_ambiguous_station_abbreviation_requires_full_name(self):
