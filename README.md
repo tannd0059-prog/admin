@@ -22,7 +22,7 @@ Repository có `render.yaml` để tạo Web Service cùng persistent disk 1 GB 
 `/var/data`; SQLite được lưu ở `/var/data/lottery.sqlite3` nên còn sau khi
 deploy/restart. Cấu hình dùng gói Render trả phí vì filesystem miễn phí không
 bảo đảm lưu dữ liệu lâu dài. Tạo Blueprint từ repository này trên Render và
-nhập secret `LOTTERY_INITIAL_ADMIN_PASSWORD` (ít nhất 12 ký tự) khi được hỏi.
+nhập secret `LOTTERY_INITIAL_ADMIN_PASSWORD` (ít nhất 11 ký tự) khi được hỏi.
 Ở lần khởi động đầu tiên, ứng dụng tạo Admin với tên đăng nhập `admin` và lưu
 mật khẩu dạng băm. Secret chỉ khởi tạo Admin khi database chưa có tài khoản;
 không commit mật khẩu vào Git.
@@ -41,7 +41,7 @@ mạng Wi-Fi, còn máy tính cần bật ứng dụng và có một chứng ch�
 thoại tin cậy. Không mở ứng dụng ra Internet công cộng.
 
 1. Trên máy tính, mở `http://127.0.0.1:4173/` và tạo mật khẩu cho tài khoản
-   Admin đầu tiên (tên đăng nhập `admin`, tối thiểu 12 ký tự). Mật khẩu được
+   Admin đầu tiên (tên đăng nhập `admin`, tối thiểu 11 ký tự). Mật khẩu được
    lưu dạng băm trong SQLite; trình duyệt điện thoại sẽ yêu cầu đăng nhập bằng
    tài khoản này.
 2. Tạo chứng chỉ HTTPS nội bộ có IP LAN của máy tính trong SAN bằng một CA
@@ -79,7 +79,7 @@ bắt buộc để tránh gửi mật khẩu qua Wi-Fi dưới dạng văn bản
 
 Admin đăng nhập bằng `admin` và mật khẩu đã tạo ở bước đầu. Trong mục **Khách
 hàng**, Admin có thể tạo tài khoản Nhân viên, khóa/mở khóa tài khoản và đặt lại
-mật khẩu. Mật khẩu mới cần ít nhất 12 ký tự. Khóa tài khoản sẽ chấm dứt các
+mật khẩu. Mật khẩu mới cần ít nhất 11 ký tự. Khóa tài khoản sẽ chấm dứt các
 phiên đăng nhập hiện tại của tài khoản đó. Phiên phía server không tự hết hạn
 và vẫn còn sau khi khởi động lại; cookie được lưu 400 ngày, gia hạn khi tiếp
 tục sử dụng ứng dụng. Đăng xuất, đặt lại mật khẩu hoặc khóa tài khoản sẽ thu

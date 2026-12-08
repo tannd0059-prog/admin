@@ -282,6 +282,24 @@ class AuthenticationTests(unittest.TestCase):
                     "replacement-admin-password", str(admin["password_hash"])
                 ))
 
+    def test_initial_admin_bootstrap_accepts_eleven_character_password(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            data_dir = Path(temp_dir)
+            with patch.object(server, "DATA_DIR", data_dir), patch.object(
+                server, "DATABASE", data_dir / "auth.sqlite3"
+            ):
+                server.initialize_db()
+                with patch.dict("os.environ", {
+                    "LOTTERY_INITIAL_ADMIN_PASSWORD": "Abcdef123!@"
+                }):
+                    server.initialize_admin_from_environment()
+
+                admin = server.get_user_by_username("admin")
+                self.assertIsNotNone(admin)
+                self.assertTrue(server.verify_password(
+                    "Abcdef123!@", str(admin["password_hash"])
+                ))
+
     def test_existing_expiring_sessions_migrate_to_indefinite(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             data_dir = Path(temp_dir)

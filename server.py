@@ -433,8 +433,8 @@ def initialize_admin_from_environment() -> None:
     with connect_db() as connection:
         if connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
             return
-        if not 12 <= len(password) <= 256:
-            raise RuntimeError("LOTTERY_INITIAL_ADMIN_PASSWORD phải dài từ 12 đến 256 ký tự.")
+        if not 11 <= len(password) <= 256:
+            raise RuntimeError("LOTTERY_INITIAL_ADMIN_PASSWORD phải dài từ 11 đến 256 ký tự.")
         connection.execute(
             "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, ?, ?)",
             ("admin", hash_password(password), "admin", datetime.now().astimezone().isoformat(timespec="seconds")),
@@ -1013,8 +1013,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if not isinstance(payload, dict):
                     raise ValueError("Dữ liệu thiết lập không hợp lệ.")
                 password = payload.get("password")
-                if not isinstance(password, str) or not 12 <= len(password) <= 256:
-                    raise ValueError("Mật khẩu cần dài từ 12 đến 256 ký tự.")
+                if not isinstance(password, str) or not 11 <= len(password) <= 256:
+                    raise ValueError("Mật khẩu cần dài từ 11 đến 256 ký tự.")
                 with connect_db() as connection:
                     if connection.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
                         self.send_json(409, {"error": "Tài khoản Admin đã được thiết lập."})
@@ -1096,8 +1096,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 password = payload.get("password")
                 if not re.fullmatch(r"[A-Za-z0-9._-]{3,32}", username):
                     raise ValueError("Tên đăng nhập cần dài 3–32 ký tự, chỉ gồm chữ, số, dấu chấm, gạch dưới hoặc gạch ngang.")
-                if not isinstance(password, str) or not 12 <= len(password) <= 256:
-                    raise ValueError("Mật khẩu cần dài từ 12 đến 256 ký tự.")
+                if not isinstance(password, str) or not 11 <= len(password) <= 256:
+                    raise ValueError("Mật khẩu cần dài từ 11 đến 256 ký tự.")
                 with connect_db() as connection:
                     cursor = connection.execute(
                         "INSERT INTO users (username, password_hash, role, created_at) VALUES (?, ?, 'staff', ?)",
@@ -1141,8 +1141,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                             revoke_user_sessions(connection, user_id)
                     elif action == "reset-password":
                         password = payload.get("password")
-                        if not isinstance(password, str) or not 12 <= len(password) <= 256:
-                            raise ValueError("Mật khẩu cần dài từ 12 đến 256 ký tự.")
+                        if not isinstance(password, str) or not 11 <= len(password) <= 256:
+                            raise ValueError("Mật khẩu cần dài từ 11 đến 256 ký tự.")
                         connection.execute(
                             "UPDATE users SET password_hash = ? WHERE id = ?",
                             (hash_password(password), user_id),
