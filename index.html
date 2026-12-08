@@ -98,7 +98,7 @@
             </div>
           </article>
         </div>
-        <p class="overview-note">Cò = tổng tiền cược × hệ số Cò. Tiền trúng = tiền nhập ban đầu × hệ số Trúng × số lần trúng; hệ số Trúng mặc định là 1.</p>
+        <p class="overview-note">Cò = tổng tiền cược × hệ số Cò. Tiền trúng = tổng tiền cược sau hệ số loại cược × hệ số Trúng × số lần trúng; hệ số Trúng mặc định là 1.</p>
         <p id="todayRateWarning" class="rate-warning" hidden>Có cược hôm nay chưa cài đủ hệ số cò / trúng theo loại; số tiền tương ứng chưa được tính.</p>
         <h3 class="subheading">Khách hàng hôm nay</h3>
         <div class="table-scroll">
@@ -318,13 +318,13 @@
         </div>
         <input class="customer-rate-input" data-rate-type="2" data-rate-kind="co" type="hidden">
         <input class="customer-rate-input" data-rate-type="2" data-rate-kind="win" type="hidden">
-        <p class="rate-hint">Hệ số được lưu tự động theo tên khách hàng và tự điền khi bạn thêm lại cùng khách. Trúng = tiền nhập ban đầu × hệ số Trúng × số lần trúng (mặc định hệ số 1); Cò = tổng tiền cược × hệ số Cò. Ví dụ nhập 10.000đ, hệ số Trúng 75 và trúng một lần thì tiền trả là 750.000đ.</p>
+        <p class="rate-hint">Hệ số được lưu tự động theo tên khách hàng và tự điền khi bạn thêm lại cùng khách. Trúng = tổng tiền cược sau hệ số loại cược × hệ số Trúng × số lần trúng (mặc định hệ số 1); Cò = tổng tiền cược × hệ số Cò. Hệ số Trúng áp dụng cho tất cả loại cược.</p>
       </details>
       <div class="message-entry">
         <span class="message-label">Dán tin nhắn cược</span>
         <textarea class="customer-message" rows="2" placeholder="Ví dụ: 23b10n, 30dd10n, 10.01.11dx3n" aria-label="Tin nhắn cược"></textarea>
         <button class="parse-message" type="button">Nhận cược và dò</button>
-        <p class="message-help">Cú pháp: <code>23b10n</code> (bao 2), <code>245b10n</code> (bao 3), <code>245xc10n</code> (Xỉu chủ 3 số; chỉ dò G7 và Đặc biệt, tiền đánh tính theo số đài), <code>dau3b10n</code>, <code>duoi3b10n</code>, <code>30dd10n</code> (đầu đuôi: G8/G7 và 2 số cuối ĐB; tiền cược ×2), <code>00.01da1n</code> (đá 2 số), <code>02.03.04 đá 1n</code> (đá 3 số), <code>11.22.33.44.55da1n</code> (đá 5 số), <code>Hà Nội:10.11dt10n</code> (đá thẳng), <code>vt:23b10n</code> (Vũng Tàu), <code>hcm:245b10n</code> (Hồ Chí Minh), <code>10.01.11dx3n</code> (xiên 3), <code>10.01.11.12dx4n</code> (xiên 4). Có thể viết tắt đài bằng chữ cái đầu tên các từ, không phân biệt hoa/thường (ví dụ <code>ct</code> là Cần Thơ, <code>tth</code> là Thừa Thiên Huế); nếu viết tắt bị trùng, hãy ghi tên đài đầy đủ. Đá từ 2–5 số tính theo số cặp: 1, 3, 6 hoặc 10; mỗi cặp nhân 36 cho mỗi đài miền Trung/Nam. Số theo sau mã cược là tiền cược đơn vị nghìn; có thể thêm <code>2đ</code>/<code>2d</code>, <code>3đ</code>/<code>3d</code> hoặc <code>4đ</code>/<code>4d</code> sau từng dòng để nhân tiền cược tương ứng 2, 3 hoặc 4 lần. Bao 2 tại đài miền Trung/Nam nhân 18 lô, bao 3 nhân 17 lô; Cò áp dụng trên tổng tiền cược, còn Trúng tính từ tiền nhập ban đầu × hệ số Trúng × số lần trúng (mặc định hệ số Trúng là 1). Xiên không ghi đài dò các số xuất hiện ở nhiều đài; ghi tên đài để giới hạn tại đài đó.</p>
+        <p class="message-help">Cú pháp: <code>23b10n</code> (bao 2), <code>245b10n</code> (bao 3), <code>245xc10n</code> (Xỉu chủ 3 số; chỉ dò G7 và Đặc biệt, tiền đánh tính theo số đài), <code>dau3b10n</code>, <code>duoi3b10n</code>, <code>30dd10n</code> (đầu đuôi: G8/G7 và 2 số cuối ĐB; tiền cược ×2), <code>00.01da1n</code> (đá 2 số), <code>02.03.04 đá 1n</code> (đá 3 số), <code>11.22.33.44.55da1n</code> (đá 5 số), <code>Hà Nội:10.11dt10n</code> (đá thẳng), <code>vt:23b10n</code> (Vũng Tàu), <code>hcm:245b10n</code> (Hồ Chí Minh), <code>10.01.11dx3n</code> (xiên 3), <code>10.01.11.12dx4n</code> (xiên 4). Có thể viết tắt đài bằng chữ cái đầu tên các từ, không phân biệt hoa/thường (ví dụ <code>ct</code> là Cần Thơ, <code>tth</code> là Thừa Thiên Huế); nếu viết tắt bị trùng, hãy ghi tên đài đầy đủ. Đá từ 2–5 số tính theo số cặp: 1, 3, 6 hoặc 10; mỗi cặp nhân 36 cho mỗi đài miền Trung/Nam. Số theo sau mã cược là tiền cược đơn vị nghìn; có thể thêm <code>2đ</code>/<code>2d</code>, <code>3đ</code>/<code>3d</code> hoặc <code>4đ</code>/<code>4d</code> sau từng dòng để nhân tiền cược tương ứng 2, 3 hoặc 4 lần. Bao 2 tại đài miền Trung/Nam nhân 18 lô, bao 3 nhân 17 lô; Cò áp dụng trên tổng tiền cược, còn Trúng áp dụng trên tổng tiền cược sau hệ số loại cược × hệ số Trúng × số lần trúng (hệ số Trúng mặc định là 1 và áp dụng cho tất cả loại cược). Xiên không ghi đài dò các số xuất hiện ở nhiều đài; ghi tên đài để giới hạn tại đài đó.</p>
         <p class="message-help">Có thể ghi tiền tố đài bằng hoặc không bằng dấu hai chấm, ví dụ <code>bt 61b30n</code> là cược tại Bến Tre.</p>
         <p class="parse-status" role="status" aria-live="polite"></p>
       </div>

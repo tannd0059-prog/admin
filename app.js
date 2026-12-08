@@ -512,8 +512,8 @@
     return Math.max(0, totalCombinations - sameBoardCombinations);
   }
 
-  function betWinningAmount(enteredStake, winRate, matchCount) {
-    return enteredStake * winRate * matchCount;
+  function betWinningAmount(stake, winRate, matchCount) {
+    return stake * winRate * matchCount;
   }
 
   function betStakeAmount(betType, board, stake, drawsForDate, numberCount = 0) {
@@ -609,7 +609,7 @@
         const specialOnly = onlySpecial || betType === "2";
         const matchCount = countBetMatches(selectedDraws, betType, numbers, board, specialOnly);
         const winning = winValue && Number.isFinite(winRate)
-          ? betWinningAmount(enteredStake, winRate, matchCount)
+          ? betWinningAmount(stake, winRate, matchCount)
           : 0;
         customerWinning += winning;
         if (enteredToday) customerTodayWinning += winning;
@@ -756,7 +756,7 @@
               board,
               document.getElementById("onlySpecial").checked || betType === "2"
             );
-            totals.winning += betWinningAmount(enteredStake, Number(rate.win), matches);
+            totals.winning += betWinningAmount(stake, Number(rate.win), matches);
           }
         } else {
           missingRate = true;
