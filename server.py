@@ -16,6 +16,7 @@ import ssl
 import sys
 import threading
 import time
+import unicodedata
 from contextlib import contextmanager
 from datetime import datetime
 from html.parser import HTMLParser
@@ -760,16 +761,45 @@ def validate_state(payload: object) -> dict[str, object]:
     }
 
 
+def normalize_board_alias(value: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", value).casefold().replace("đ", "d")
+    return "".join(
+        character for character in decomposed
+        if not unicodedata.combining(character) and character.isalnum()
+    )
+
+
+def board_abbreviation(province: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", province).casefold().replace("đ", "d")
+    words = re.findall(
+        r"[a-z0-9]+",
+        "".join(character for character in decomposed if not unicodedata.combining(character)),
+    )
+    return "".join(word[0] for word in words)
+
+
 def resolve_board_prefix(prefix: str, available_boards: list[dict[str, str]]) -> str | None:
     value = prefix.strip(" \t\r\n,;|+:-")
-    folded = value.casefold()
-    for board in sorted(available_boards, key=lambda item: len(item["label"]), reverse=True):
-        board_id = board["id"]
-        province = board_id.split("|", 1)[-1]
-        aliases = (board["label"], province)
-        if any(folded == alias.casefold() for alias in aliases):
-            return board_id
-    return None
+    normalized = normalize_board_alias(value)
+    exact_matches = []
+    for board in available_boards:
+        province = board["id"].split("|", 1)[-1]
+        if normalized in {
+            normalize_board_alias(board["label"]),
+            normalize_board_alias(province),
+        }:
+            exact_matches.append(board["id"])
+    if len(exact_matches) == 1:
+        return exact_matches[0]
+    if exact_matches:
+        return None
+
+    abbreviation_matches = [
+        board["id"]
+        for board in available_boards
+        if normalized == board_abbreviation(board["id"].split("|", 1)[-1])
+    ]
+    return abbreviation_matches[0] if len(abbreviation_matches) == 1 else None
 
 
 def parse_bet_message(
@@ -808,7 +838,10 @@ def parse_bet_message(
         else:
             resolved_board = resolve_board_prefix(separator, available_boards or [])
             if not resolved_board:
-                raise ValueError(f"Chưa hiểu nội dung gần “{separator.strip()}”. Hãy kiểm tra tên đài hoặc cú pháp cược.")
+                raise ValueError(
+                    f"Không nhận diện được tên/viết tắt đài “{separator.strip()}”. "
+                    "Hãy ghi đầy đủ tên đài nếu viết tắt bị trùng."
+                )
             current_board = resolved_board
             bet_board = resolved_board
 

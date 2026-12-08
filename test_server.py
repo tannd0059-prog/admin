@@ -116,6 +116,32 @@ class ResultParsingTests(unittest.TestCase):
             ],
         )
 
+    def test_station_initials_resolve_abbreviations_for_any_region(self):
+        boards = [
+            {"id": "south|Vũng Tàu", "label": "Miền Nam · Vũng Tàu"},
+            {"id": "south|Hồ Chí Minh", "label": "Miền Nam · Hồ Chí Minh"},
+            {"id": "central|Thừa Thiên Huế", "label": "Miền Trung · Thừa Thiên Huế"},
+        ]
+
+        bets = server.parse_bet_message(
+            "vt:23b10n, hcm:245b10n, tth:256b10n",
+            boards,
+        )
+
+        self.assertEqual(
+            [bet["board"] for bet in bets],
+            ["south|Vũng Tàu", "south|Hồ Chí Minh", "central|Thừa Thiên Huế"],
+        )
+
+    def test_ambiguous_station_abbreviation_requires_full_name(self):
+        boards = [
+            {"id": "central|Bình Định", "label": "Miền Trung · Bình Định"},
+            {"id": "south|Bình Dương", "label": "Miền Nam · Bình Dương"},
+        ]
+
+        with self.assertRaisesRegex(ValueError, "viết tắt đài"):
+            server.parse_bet_message("bd:23b10n", boards)
+
     def test_parse_double_triple_and_quadruple_stake_suffixes(self):
         bets = server.parse_bet_message("23b10n2đ, 245b10n 3d, 254xc10n4d, 256b10n4đ")
 
